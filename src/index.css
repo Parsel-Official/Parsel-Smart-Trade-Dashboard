@@ -1,0 +1,12 @@
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap');
+@import 'tailwindcss';
+:root{font-family:'Vazirmatn',sans-serif;color-scheme:dark;background:#07111f}
+*{box-sizing:border-box}
+html,body,#root{width:100%;min-height:100%;margin:0;padding:0}
+body{font-family:'Vazirmatn',sans-serif;background:#07111f;color:#e2e8f0;overflow-x:hidden}
+button,input,select{font:inherit}button{cursor:pointer}
+::selection{background:#1a7180;color:#fff}
+:focus-visible{outline:2px solid #42d7df;outline-offset:3px}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:#0a1524}
+::-webkit-scrollbar-thumb{background:#263d55;border-radius:20px}
