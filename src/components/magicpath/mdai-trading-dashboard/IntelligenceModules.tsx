@@ -15,6 +15,7 @@ import {
   readModelRegistry,
   getActiveSyntheticModel,
   evaluateDecisionWithMLGate,
+  runSyntheticModelValidation,
 } from "../../../lib/mdai";
 import { loadDemoLedger, saveDemoLedger } from "../../../lib/mdai/demo-ledger-storage";
 import type { DemoLedgerState } from "../../../lib/mdai/demo-execution";
@@ -28,6 +29,7 @@ import type {
   MLTrainingComparison,
   MLModel,
   MLDecisionGateResult,
+  SyntheticModelValidationReport,
 } from "../../../lib/mdai";
 
 type Tone = "good" | "warn" | "bad" | "info";
@@ -234,6 +236,8 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
   const [replayError,setReplayError]=useState("");
   const [benchmark,setBenchmark]=useState<MLTrainingComparison | null>(null);
   const [trainingError,setTrainingError]=useState("");
+  const [validationReport,setValidationReport]=useState<SyntheticModelValidationReport | null>(null);
+  const [validationError,setValidationError]=useState("");
   const [registry,setRegistry]=useState(()=>typeof window!=="undefined"?readModelRegistry(window.localStorage):{schemaVersion:1 as const,updatedAt:0,activeModelId:null,models:[] as MLModel[]});
   const [activeModel,setActiveModel]=useState<MLModel | null>(()=>typeof window!=="undefined"?getActiveSyntheticModel(window.localStorage):null);
   const [mlGateEnabled,setMlGateEnabled]=useState(false);
@@ -249,19 +253,35 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
       setRegistry(nextRegistry);
       const selected=nextRegistry.models.find((model)=>model.id===report.selectedModelId)??null;
       setActiveModel(selected);
+      setValidationReport(selected?runSyntheticModelValidation(selected,Date.now(),100):null);
+      setValidationError("");
       setMlGateEnabled(false);
       setMlGateResult(null);
       notify(`۲ مدل با ${report.datasetSize} نمونه مصنوعی مقایسه شدند؛ مدل منتخب در Registry ثبت شد.`);
     } catch(error) {
       setTrainingError(error instanceof Error?error.message:"Synthetic ML benchmark failed.");
+      setValidationReport(null);
       notify("آموزش و مقایسه مدل‌ها ناموفق بود.");
+    }
+  };
+  const runValidation=()=>{
+    if(!activeModel)return notify("ابتدا یک مدل مصنوعی را فعال کنید.");
+    try {
+      setValidationReport(runSyntheticModelValidation(activeModel,Date.now(),100));
+      setValidationError("");
+      notify("Calibration و آزمون Drift مصنوعی کامل شد.");
+    } catch(error) {
+      setValidationError(error instanceof Error?error.message:"Model validation failed.");
     }
   };
   const selectRegisteredModel=(modelId:string)=>{
     try {
       const next=activateSyntheticModel(window.localStorage,modelId);
       setRegistry(next);
-      setActiveModel(next.models.find((model)=>model.id===modelId)??null);
+      const selected=next.models.find((model)=>model.id===modelId)??null;
+      setActiveModel(selected);
+      setValidationReport(selected?runSyntheticModelValidation(selected,Date.now(),100):null);
+      setValidationError("");
       setMlGateResult(null);
       notify("نسخه مدل فعال تغییر کرد؛ برای اعمال آن تحلیل را دوباره اجرا کنید.");
     } catch(error) { notify(error instanceof Error?error.message:"Model activation failed."); }
@@ -348,6 +368,34 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
           {(() => { const selected=benchmark.evaluations.find((item)=>item.model.id===benchmark.selectedModelId); return selected&&<><div className="overflow-x-auto"><table className="w-full min-w-[420px] text-center text-[10px]"><thead><tr><th className="p-2 text-slate-500">Actual \ Predicted</th>{(["BEARISH","NEUTRAL","BULLISH"] as const).map(label=><th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{(["BEARISH","NEUTRAL","BULLISH"] as const).map(actual=><tr key={actual} className="border-t border-slate-800"><th className="p-2 text-right">{actual}</th>{(["BEARISH","NEUTRAL","BULLISH"] as const).map(predicted=><td key={predicted} className={cx("p-2 font-semibold",actual===predicted?"text-emerald-300":"text-amber-300")}>{selected.test.confusion.actual[actual][predicted]}</td>)}</tr>)}</tbody></table></div><div className="mt-3 text-[9px] text-slate-500">سطرها = کلاس واقعی؛ ستون‌ها = کلاس پیش‌بینی‌شده. خانه‌های خارج قطر اصلی خطای طبقه‌بندی هستند.</div><div className="mt-3 space-y-2">{selected.test.errors.slice(0,8).map((error)=><div key={error.sampleId} className="flex flex-wrap justify-between gap-2 rounded-lg bg-slate-800/60 p-2 text-[9px]"><span>{error.sampleId}</span><span className="text-amber-300">{error.actual} → {error.predicted}</span><span className="text-slate-500">confidence {(error.confidence*100).toFixed(1)}٪</span></div>)}{selected.test.errors.length===0&&<p className="text-[9px] text-emerald-300">در این مجموعه آزمایشی خطای طبقه‌بندی ثبت نشد.</p>}</div></>; })()}
         </div>
       </>}
+      <section className="mt-4 rounded-xl border border-slate-700 bg-[#091626] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><b className="text-[10px]">Model Validation · Calibration & Drift Lab</b><p className="mt-1 text-[9px] text-slate-500">تنظیم اعتماد مدل با Validation و آزمون تغییر توزیع ویژگی‌ها روی Test مصنوعی</p></div>
+          <button disabled={!activeModel} onClick={runValidation} className="rounded-xl bg-cyan-600 px-3 py-2 text-[9px] font-bold text-white disabled:opacity-40">اجرای Calibration و Drift</button>
+        </div>
+        {validationError&&<p className="mt-2 text-[9px] text-rose-300">{validationError}</p>}
+        {validationReport&&<>
+          <div className="mt-3 flex flex-wrap gap-2"><Tag tone="good">TEMPERATURE {validationReport.temperature.toFixed(3)}</Tag><Tag tone="warn">SYNTHETIC TEST ONLY</Tag><Tag>{validationReport.testAfter.sampleCount} Test samples</Tag></div>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <MetricBox label="Test ECE · قبل" value={(validationReport.testBefore.expectedCalibrationError*100).toFixed(1)+"٪"} note="فاصله اعتماد و دقت"/>
+            <MetricBox label="Test ECE · بعد" value={(validationReport.testAfter.expectedCalibrationError*100).toFixed(1)+"٪"} note="پس از Temperature Scaling" tone="good"/>
+            <MetricBox label="Brier · قبل" value={validationReport.testBefore.brierScore.toFixed(3)} note="خطای احتمالاتی کمتر بهتر است"/>
+            <MetricBox label="Brier · بعد" value={validationReport.testAfter.brierScore.toFixed(3)} note="پس از کالیبراسیون"/>
+          </div>
+          <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[420px] text-center text-[9px]">
+            <thead className="text-slate-500"><tr><th className="p-2">بازه اعتماد</th><th>تعداد</th><th>اعتماد میانگین</th><th>دقت مشاهده‌شده</th></tr></thead>
+            <tbody>{validationReport.testAfter.reliability.filter((bin)=>bin.count>0).map((bin)=><tr key={bin.bin} className="border-t border-slate-800"><td className="p-2">{bin.bin*10}–{bin.bin===9?100:(bin.bin+1)*10}٪</td><td>{bin.count}</td><td>{(bin.confidence*100).toFixed(1)}٪</td><td>{(bin.accuracy*100).toFixed(1)}٪</td></tr>)}</tbody>
+          </table></div>
+          <div className="mt-4"><b className="text-[10px]">Synthetic Model Drift · تغییر کنترل‌شده توزیع</b>
+            <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[560px] text-right text-[9px]">
+              <thead className="text-slate-500"><tr><th className="p-2">سناریو</th><th>Accuracy</th><th>Macro-F1</th><th>ECE</th><th>Mean PSI</th><th>ویژگی‌های Drifted</th></tr></thead>
+              <tbody>{validationReport.driftScenarios.map((item)=><tr key={item.scenario} className="border-t border-slate-800"><td className="p-2">{item.scenario}</td><td>{(item.accuracy*100).toFixed(1)}٪</td><td>{(item.macroF1*100).toFixed(1)}٪</td><td>{(item.expectedCalibrationError*100).toFixed(1)}٪</td><td>{item.meanFeaturePsi.toFixed(3)}</td><td>{item.driftedFeatures}/8</td></tr>)}</tbody>
+            </table></div>
+          </div>
+          <p className="mt-3 text-[8px] leading-5 text-slate-500">{validationReport.limitations.join(" ")}</p>
+        </>}
+        {!validationReport&&!validationError&&<p className="mt-3 text-[9px] text-slate-500">پس از اجرای Benchmark، گزارش کالیبراسیون و Drift اینجا نمایش داده می‌شود.</p>}
+      </section>
       <div className="mt-4 rounded-xl border border-slate-700 bg-[#091626] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-[10px]">Model Registry · نسخه‌های ذخیره‌شده در این مرورگر</b><Tag tone="info">{registry.models.length} models</Tag></div>
         <div className="mt-3 space-y-2">{registry.models.length?registry.models.slice().reverse().map((model)=><div key={model.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-800/60 p-2"><div><b className="text-[10px]">{model.algorithm} · v{model.version}</b><p className="mt-1 text-[8px] text-slate-500">{new Date(model.trainedAt).toLocaleString()} · {model.id}</p></div>{registry.activeModelId===model.id?<Tag tone="good">Active</Tag>:<button onClick={()=>selectRegisteredModel(model.id)} className="rounded border border-cyan-500/30 px-2 py-1 text-[9px] text-cyan-200">Activate</button>}</div>):<p className="text-[9px] text-slate-500">هنوز مدلی ثبت نشده است. Benchmark را اجرا کنید.</p>}</div>

@@ -67,7 +67,8 @@ export interface MLPrediction {
   simulationOnly: true;
 }
 type Split = "TRAIN" | "VALIDATION" | "TEST";
-interface Sample { id: string; label: MLClass; split: Split; features: MLFeatureVector; }
+export interface MLSyntheticSample { id: string; label: MLClass; split: Split; features: MLFeatureVector; }
+type Sample = MLSyntheticSample;
 const CLASSES: MLClass[] = ["BEARISH", "NEUTRAL", "BULLISH"];
 const TIMEFRAME: Timeframe = "1h";
 const INTERVAL = 3_600_000;
@@ -249,6 +250,12 @@ function evaluate(rows: Sample[], model: MLModel): MLModelMetrics {
     macroF1: CLASSES.reduce((sum, label) => sum + byClass[label].f1, 0) / CLASSES.length,
     errors,
   };
+}
+
+export function generateSyntheticMLSamples(now = 1_800_000_000_000, samplesPerClass = 100): MLSyntheticSample[] {
+  if (!Number.isFinite(now) || now <= 0) throw new Error("Sample timestamp must be positive.");
+  if (!Number.isInteger(samplesPerClass) || samplesPerClass < 30 || samplesPerClass > 1000) throw new Error("samplesPerClass must be between 30 and 1000.");
+  return dataset(now, samplesPerClass);
 }
 
 export function runSyntheticMLBenchmark(now = 1_800_000_000_000, samplesPerClass = 100): MLTrainingComparison {

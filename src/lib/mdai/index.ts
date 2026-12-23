@@ -12,3 +12,4 @@ export * from "./synthetic-training";
 export * from "./ml-benchmark";
 export * from "./model-registry";
 export * from "./ml-decision-bridge";
+export * from "./ml-validation";

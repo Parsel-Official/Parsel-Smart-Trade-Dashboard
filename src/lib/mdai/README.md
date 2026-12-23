@@ -118,3 +118,11 @@ The displayed P&L is a deterministic simulation result, not a performance claim 
 - `ml-decision-bridge.ts` is advisory-only: it accepts SYNTHETIC snapshots, invokes the existing rules decision first, and can only preserve an aligned eligible result or veto it to WAIT. It cannot independently create BUY/SELL, proposed orders, or execution permission.
 - The dashboard exposes benchmark comparison, test confusion matrix/error examples, browser-local model registry, and an explicit opt-in ML gate.
 - All model output is simulation-only. Synthetic labels are generator labels and do not represent real or future market outcomes.
+
+## Synthetic model calibration and drift validation
+
+- `ml-validation.ts` fits a single temperature-scaling parameter on the VALIDATION partition by minimizing multiclass negative log-likelihood; TEST remains separate for reporting.
+- Calibration reporting includes multiclass Brier score, expected calibration error (ECE), mean confidence, and a ten-bin reliability table before and after scaling.
+- Drift stress tests apply deterministic volatility, momentum, volume, and combined feature-distribution shifts to the held-out synthetic TEST features.
+- Population Stability Index (PSI), drifted-feature count, accuracy, Macro-F1, Brier score, and ECE are reported for each synthetic perturbation.
+- These controlled shifts are software robustness diagnostics only. They are not observed market regimes, real-market validation, or permission to produce live signals or execute orders.
