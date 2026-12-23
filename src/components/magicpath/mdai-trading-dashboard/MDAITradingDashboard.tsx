@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from "react";
-type Page = "overview" | "training" | "demo";
+import { MarketIntelligence, SmartTrading } from "./IntelligenceModules";
+type Opportunity = { pair: string; direction: "BUY" | "SELL" | "WAIT"; score: number; timeframe: string; rationale: string; createdAt: string };
+type Page = "overview" | "training" | "demo" | "smart" | "intelligence";
 type Tone = "good" | "warn" | "bad" | "info";
 const assets = [{
   symbol: "₿",
@@ -128,6 +130,7 @@ export const MDAITradingDashboard = () => {
   const [running, setRunning] = useState(false);
   const [toast, setToast] = useState("");
   const [assessment, setAssessment] = useState(false);
+  const [opportunity, setOpportunity] = useState<Opportunity | null>(null);
   const notify = (m: string) => {
     setToast(m);
     window.setTimeout(() => setToast(""), 3000);
@@ -153,11 +156,23 @@ export const MDAITradingDashboard = () => {
     label: "ترید دمو",
     num: "۰۲",
     icon: "⌁"
+  }, {
+    id: "smart",
+    label: "معامله هوشمند",
+    num: "۰۳",
+    icon: "◉"
+  }, {
+    id: "intelligence",
+    label: "تحلیل هوشمند",
+    num: "۰۴",
+    icon: "⌕"
   }];
   const title = useMemo(() => ({
     overview: "مرکز فرماندهی",
     training: "آموزش و یادگیری ارز",
-    demo: "محیط معاملات دمو"
+    demo: "محیط معاملات دمو",
+    smart: "معامله هوشمند · MDAI",
+    intelligence: "تحلیل هوشمند بازار"
   })[page], [page]);
   return <div dir="rtl" className="min-h-screen bg-[#07111f] text-slate-100">
     <div className="flex min-h-screen">
@@ -256,6 +271,9 @@ export const MDAITradingDashboard = () => {
               }} className="mt-3 w-full rounded-xl border border-slate-700 py-2.5 text-[10px]">ثبت وضعیت آزمون نمایشی</button></Card></div>
           <Card><SectionTitle title="اتصال MetaTrader 5" desc="اتصال آینده به حساب آزمایشی برای اجرای معاملات دمو" right={<Badge tone="warn">NOT CONNECTED</Badge>} /><div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3"><div className="grid h-10 w-10 place-items-center rounded-xl bg-slate-800 font-bold text-slate-300">MT5</div><div><b className="text-xs">MetaTrader 5 · Demo Account</b><p className="mt-1 text-[9px] text-slate-500">وضعیت اتصال: در انتظار پیاده‌سازی Adapter</p></div></div><button onClick={() => notify("اتصال MT5 در مرحله طراحی Backend پیاده‌سازی خواهد شد.")} className="rounded-xl border border-slate-700 px-4 py-2.5 text-[10px]">جزئیات اتصال</button></div></Card>
         </div>}
+
+        {page === "smart" && <SmartTrading opportunity={opportunity} />}
+        {page === "intelligence" && <MarketIntelligence onSendOpportunity={setOpportunity} />}
 
         <footer className="mt-8 flex flex-wrap justify-between gap-2 border-t border-slate-800 pt-4 text-[8px] tracking-wide text-slate-600"><span>AVENOR TRADING INTELLIGENCE · BUILT BY PARSEL</span><span>UI / UX CONCEPT · SIMULATED DATA ONLY</span></footer>
       </main>
