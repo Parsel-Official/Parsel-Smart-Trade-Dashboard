@@ -31,10 +31,19 @@ export function evaluateDecision(request: DecisionRequest): AnalysisResult {
 
   if (request.proposedOrder) {
     const risk = assessRisk(request.riskPolicy, request.proposedOrder);
+    const symbolMatches = request.proposedOrder.symbol.trim().toUpperCase()
+      === request.snapshot.symbol.trim().toUpperCase();
     for (const message of risk.reasons) {
       reasons.push({ code: "RISK_GUARD", message, severity: "BLOCKER" });
     }
-    if (!risk.allowed || direction === "WAIT" || request.proposedOrder.direction !== direction) {
+    if (!symbolMatches) {
+      reasons.push({
+        code: "ORDER_SYMBOL_MISMATCH",
+        message: "Proposed order symbol does not match the analyzed market snapshot.",
+        severity: "BLOCKER",
+      });
+    }
+    if (!risk.allowed || !symbolMatches || direction === "WAIT" || request.proposedOrder.direction !== direction) {
       status = "INELIGIBLE";
       direction = "WAIT";
       confidence = Math.min(confidence, 49);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { evaluateDecision, analyzeMarket, assessRisk } from "../src/lib/mdai/index";
+import { evaluateDecision, analyzeMarket, assessRisk, createSyntheticSnapshot } from "../src/lib/mdai/index";
 import type { Candle, MarketSnapshot, RiskPolicy } from "../src/lib/mdai/types";
 
 function makeSnapshot(trend: "up" | "down" | "flat" = "up", count = 80): MarketSnapshot {
@@ -79,4 +79,69 @@ test("risk engine blocks when concurrent-order capacity is exhausted", () => {
   });
   assert.equal(risk.allowed, false);
   assert.ok(risk.reasons.some((reason) => reason.includes("Concurrent order limit")));
+});
+
+
+test("shared Market Intelligence fixture produces a BUY decision", () => {
+  const snapshot = createSyntheticSnapshot("BTC/USD", "1h", "bull", 1_800_000_000_000);
+  const result = evaluateDecision({ snapshot, riskPolicy: policy, now: 2000 });
+  assert.equal(snapshot.source, "SYNTHETIC");
+  assert.equal(snapshot.candles.length, 80);
+  assert.equal(result.direction, "BUY");
+  assert.equal(result.status, "ELIGIBLE");
+  assert.equal(result.executionAllowed, false);
+});
+
+test("shared Market Intelligence fixture produces a SELL decision", () => {
+  const snapshot = createSyntheticSnapshot("ETH/USD", "4h", "bear", 1_800_000_000_000);
+  const result = evaluateDecision({ snapshot, riskPolicy: policy, now: 2001 });
+  assert.equal(result.direction, "SELL");
+  assert.equal(result.status, "ELIGIBLE");
+});
+
+test("neutral synthetic fixture remains WAIT", () => {
+  const snapshot = createSyntheticSnapshot("EUR/USD", "15m", "balanced", 1_800_000_000_000);
+  const result = evaluateDecision({ snapshot, riskPolicy: policy, now: 2002 });
+  assert.equal(result.direction, "WAIT");
+  assert.equal(result.status, "WAIT");
+});
+
+test("Smart Trading order is accepted only after engine and risk validation", () => {
+  const snapshot = createSyntheticSnapshot("BTC/USD", "1h", "bull", 1_800_000_000_000);
+  const result = evaluateDecision({
+    snapshot,
+    riskPolicy: policy,
+    proposedOrder: { symbol: "BTC/USD", direction: "BUY", notionalUsd: 250, stopDistancePct: 1 },
+    now: 2003,
+  });
+  assert.equal(result.direction, "BUY");
+  assert.equal(result.status, "ELIGIBLE");
+  assert.equal(result.executionAllowed, false);
+});
+
+test("Smart Trading order is rejected when its estimated risk exceeds policy", () => {
+  const snapshot = createSyntheticSnapshot("BTC/USD", "1h", "bull", 1_800_000_000_000);
+  const result = evaluateDecision({
+    snapshot,
+    riskPolicy: policy,
+    proposedOrder: { symbol: "BTC/USD", direction: "BUY", notionalUsd: 5000, stopDistancePct: 5 },
+    now: 2004,
+  });
+  assert.equal(result.direction, "WAIT");
+  assert.equal(result.status, "INELIGIBLE");
+  assert.ok(result.reasons.some(reason => reason.code === "RISK_GUARD"));
+});
+
+
+test("Smart Trading cannot reuse one asset snapshot for a different order symbol", () => {
+  const snapshot = createSyntheticSnapshot("BTC/USD", "1h", "bull", 1_800_000_000_000);
+  const result = evaluateDecision({
+    snapshot,
+    riskPolicy: policy,
+    proposedOrder: { symbol: "ETH/USD", direction: "BUY", notionalUsd: 250, stopDistancePct: 1 },
+    now: 2005,
+  });
+  assert.equal(result.status, "INELIGIBLE");
+  assert.equal(result.direction, "WAIT");
+  assert.ok(result.reasons.some(reason => reason.code === "ORDER_SYMBOL_MISMATCH"));
 });

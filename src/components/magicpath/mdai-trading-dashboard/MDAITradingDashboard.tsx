@@ -1,6 +1,17 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { MarketIntelligence, SmartTrading } from "./IntelligenceModules";
-type Opportunity = { pair: string; direction: "BUY" | "SELL" | "WAIT"; score: number; timeframe: string; rationale: string; createdAt: string };
+import type { MDAIOpportunity } from "../../../lib/mdai";
+type Opportunity = MDAIOpportunity;
+function loadSavedOpportunity(): Opportunity | null {
+  try {
+    const raw = window.localStorage.getItem("avenor:latest-opportunity");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<Opportunity>;
+    return parsed.snapshot?.candles && parsed.decision?.market && parsed.decision?.entry
+      ? parsed as Opportunity
+      : null;
+  } catch { return null; }
+}
 type Page = "overview" | "training" | "demo" | "smart" | "intelligence";
 type Tone = "good" | "warn" | "bad" | "info";
 const assets = [{
@@ -130,10 +141,7 @@ export const MDAITradingDashboard = () => {
   const [running, setRunning] = useState(false);
   const [toast, setToast] = useState("");
   const [assessment, setAssessment] = useState(false);
-  const [opportunity, setOpportunity] = useState<Opportunity | null>(() => {
-    try { const raw = window.localStorage.getItem("avenor:latest-opportunity"); return raw ? JSON.parse(raw) as Opportunity : null; }
-    catch { return null; }
-  });
+  const [opportunity, setOpportunity] = useState<Opportunity | null>(() => loadSavedOpportunity());
   useEffect(() => {
     if (opportunity) window.localStorage.setItem("avenor:latest-opportunity", JSON.stringify(opportunity));
     else window.localStorage.removeItem("avenor:latest-opportunity");

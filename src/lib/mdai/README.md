@@ -51,3 +51,15 @@ const result = evaluateDecision({
 ```
 
 The caller may display `result` in any UI or send it to a backend later. UI code must not duplicate these calculations.
+
+## UI integration
+- Market Intelligence creates an 80-candle deterministic synthetic fixture via `createSyntheticSnapshot`.
+- It calls `evaluateDecision` and renders the returned market analysis, entry score, decision status, reasons, and blockers.
+- The opportunity envelope carries both the complete snapshot and complete `AnalysisResult`; it is persisted in localStorage by the dashboard.
+- Legacy opportunity records without a snapshot and engine result are discarded during hydration.
+- Smart Trading imports that exact snapshot, re-evaluates it against the current local risk policy, and calls `evaluateDecision` again with the proposed demo order before adding anything to its local order ledger.
+- The engine rejects asset/snapshot mismatches, direction mismatches, risk-budget violations, and exhausted concurrent-order capacity.
+- The UI does not submit network requests or execute trades. `executionAllowed` remains `false`.
+
+## Fixture scenarios
+`createSyntheticSnapshot(symbol, timeframe, scenario, now?)` supports `bull`, `bear`, and `balanced`. Fixtures are deterministic and clearly labeled `SYNTHETIC`; they are for product-flow integration and regression tests only.

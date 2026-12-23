@@ -1,4 +1,4 @@
-export type Timeframe = "5m" | "15m" | "1h" | "4h" | "1d";
+export type Timeframe = "5m" | "15m" | "1h" | "4h" | "1d" | "1w";
 export type MarketRegime = "TRENDING" | "RANGING" | "VOLATILE" | "INSUFFICIENT_DATA";
 export type TrendState = "BULLISH" | "BEARISH" | "NEUTRAL";
 export type VolatilityState = "LOW" | "NORMAL" | "HIGH" | "UNKNOWN";
@@ -122,4 +122,14 @@ export interface DecisionEvent {
   decisionId: string;
   message: string;
   metadata?: Record<string, string | number | boolean>;
+}
+
+
+export interface MDAIOpportunity {
+  pair: string;
+  timeframeLabel: string;
+  rationale: string;
+  createdAt: string;
+  snapshot: MarketSnapshot;
+  decision: AnalysisResult;
 }
