@@ -9,6 +9,7 @@ import {
   createSyntheticSnapshot,
   evaluateDecision,
   runScenarioReplay,
+  trainSyntheticMDAIModel,
 } from "../../../lib/mdai";
 import { loadDemoLedger, saveDemoLedger } from "../../../lib/mdai/demo-ledger-storage";
 import type { DemoLedgerState } from "../../../lib/mdai/demo-execution";
@@ -19,6 +20,7 @@ import type {
   RiskPolicy,
   Timeframe,
   ScenarioReplayReport,
+  SyntheticTrainingReport,
 } from "../../../lib/mdai";
 
 type Tone = "good" | "warn" | "bad" | "info";
@@ -223,6 +225,20 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
   const [scenario,setScenario]=useState<Scenario>("balanced");
   const [replay,setReplay]=useState<ScenarioReplayReport | null>(null);
   const [replayError,setReplayError]=useState("");
+  const [training,setTraining]=useState<SyntheticTrainingReport | null>(null);
+  const [trainingError,setTrainingError]=useState("");
+  const runTraining=()=>{
+    try {
+      const report=trainSyntheticMDAIModel(Date.now(),100);
+      setTraining(report);
+      setTrainingError("");
+      notify(`مدل آزمایشی با ${report.datasetSize} نمونه مصنوعی آموزش و ارزیابی شد.`);
+    } catch(error) {
+      setTraining(null);
+      setTrainingError(error instanceof Error?error.message:"Synthetic training failed.");
+      notify("آموزش آزمایشی ناموفق بود.");
+    }
+  };
   const notify=(s:string)=>{setToast(s);window.setTimeout(()=>setToast(""),2800)};
   const runReplay=()=>{
     try {
@@ -271,6 +287,27 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
       <section className={panel}><Heading title="Entry Qualification Engine" desc="دلایل و موانع استخراج‌شده از موتور"/><div className="mb-3 flex items-center justify-between"><span className="text-[10px] text-slate-400">وضعیت صلاحیت</span><Tag tone={entry?.status==="ELIGIBLE"?"good":"warn"}>{entry?formatStatus(entry.status):"در انتظار تحلیل"}</Tag></div><div className="space-y-2">{entry?.reasons.map((reason,i)=><div key={i} className="rounded-lg bg-[#091626] p-2 text-[9px] leading-5 text-emerald-200">✓ {reason}</div>)}{entry?.blockers.map((reason,i)=><div key={i} className="rounded-lg bg-amber-400/5 p-2 text-[9px] leading-5 text-amber-200">! {reason}</div>)}</div>{!entry&&<p className="text-[10px] text-slate-500">پس از اجرای تحلیل، دلایل و موانع اینجا نمایش داده می‌شوند.</p>}</section>
     </div>
     <section className={panel}><Heading title="Scenario Analysis" desc="انتخاب سناریوی مصنوعی برای آزمون مسیرهای موتور"/><div className="grid gap-3 md:grid-cols-3">{[{id:"bull" as Scenario,name:"سناریوی صعودی",desc:"کندل‌های صعودی ساختگی",tone:"good" as Tone},{id:"bear" as Scenario,name:"سناریوی نزولی",desc:"کندل‌های نزولی ساختگی",tone:"bad" as Tone},{id:"balanced" as Scenario,name:"سناریوی خنثی",desc:"کندل‌های بدون روند",tone:"warn" as Tone}].map(x=><button key={x.id} onClick={()=>{setScenario(x.id);invalidate()}} className={cx("rounded-xl border p-3 text-right",scenario===x.id?"border-cyan-400/50 bg-cyan-400/5":"border-slate-700 bg-[#091626]")}><div className="flex items-center justify-between"><b className="text-xs">{x.name}</b><Tag tone={x.tone}>{x.id===scenario?"انتخاب‌شده":"سناریو"}</Tag></div><p className="mt-2 text-[9px] text-slate-500">{x.desc}</p></button>)}</div><div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#091626] p-3"><div><div className="text-xs font-bold">خروجی نهایی موتور</div><p className="mt-1 text-[10px] text-slate-400">{analysis?`${analysis.direction} · ${formatStatus(analysis.status)} · ${analysis.score}/100 · executionAllowed=false`:"برای مشاهده خروجی، تحلیل را اجرا کنید."}</p></div><button onClick={send} disabled={!analysis} className="rounded-xl bg-cyan-600 px-4 py-2.5 text-[10px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">ارسال Snapshot و تصمیم به Smart Trading</button></div></section>
+    <section className={panel}>
+      <Heading title="MDAI · Synthetic ML Training Lab" desc="آموزش طبقه‌بند آزمایشی با داده‌های ساختگی؛ مستقل از موتور تصمیم و Smart Trading" right={<Tag tone="warn">SYNTHETIC ML ONLY</Tag>}/>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#091626] p-3">
+        <div><b className="text-xs">آموزش و ارزیابی مدل طبقه‌بندی</b><p className="mt-1 text-[9px] text-slate-500">۳ کلاس · ۳ ویژگی · تفکیک مستقل Train / Validation / Test</p></div>
+        <button onClick={runTraining} className="rounded-xl bg-cyan-600 px-4 py-2.5 text-[10px] font-bold text-white">اجرای آموزش آزمایشی</button>
+      </div>
+      {trainingError&&<p className="mt-3 text-[10px] text-rose-300">{trainingError}</p>}
+      {training&&<>
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <MetricBox label="کل نمونه‌ها" value={String(training.datasetSize)} note="همگی Synthetic"/>
+          <MetricBox label="Train" value={String(training.splitCounts.TRAIN)} note="برای یادگیری وزن‌ها"/>
+          <MetricBox label="Validation" value={String(training.splitCounts.VALIDATION)} note={`دقت ${(training.metrics.validation.accuracy*100).toFixed(1)}٪`} tone="warn"/>
+          <MetricBox label="Test مستقل" value={String(training.splitCounts.TEST)} note={`دقت ${(training.metrics.test.accuracy*100).toFixed(1)}٪`} tone="good"/>
+        </div>
+        <div className="mt-3 rounded-xl border border-slate-700 bg-[#091626] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-[10px]">ارزیابی Test · خارج از داده آموزش</b><Tag tone="warn">NOT REAL-MARKET ACCURACY</Tag></div>
+          <div className="mt-3 grid grid-cols-3 gap-2">{(["BEARISH","NEUTRAL","BULLISH"] as const).map(label=><div key={label} className="rounded-lg bg-slate-800/70 p-2"><div className="text-[9px] text-slate-500">{label}</div><b className="mt-1 block text-xs">{(training.metrics.test.byClass[label].accuracy*100).toFixed(1)}٪</b><span className="text-[8px] text-slate-500">{training.metrics.test.byClass[label].correct}/{training.metrics.test.byClass[label].total} درست</span></div>)}</div>
+        </div>
+        <p className="mt-3 text-[9px] leading-5 text-slate-500">{training.limitations.join(" ")}</p>
+      </>}
+    </section>
     <section className={panel}>
       <Heading title="Scenario Replay & Risk Profile Comparison" desc="آزمون ۹ نوع وضعیت مصنوعی روی ۵ تایم‌فریم؛ مقایسه کیفیت داده، تصمیم موتور و دو پروفایل ریسک" right={<Tag tone="warn">SYNTHETIC REPLAY</Tag>}/>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#091626] p-3">

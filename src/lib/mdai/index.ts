@@ -8,3 +8,4 @@ export * from "./decision-log";
 export * from "./demo-execution";
 export * from "./demo-performance";
 export * from "./scenario-replay";
+export * from "./synthetic-training";

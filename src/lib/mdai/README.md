@@ -97,3 +97,13 @@ The displayed P&L is a deterministic simulation result, not a performance claim 
 - Repeating the same symbol and timestamp produces the same scenario outcomes.
 - This is a data-quality/decision regression harness, not historical backtesting: it does not simulate fills, returns, slippage, or future performance.
 - Every decision remains `SIMULATION_ONLY` with `executionAllowed=false`.
+
+## Synthetic ML training pipeline
+
+- `trainSyntheticMDAIModel(now?, samplesPerClass?)` builds a deterministic, labeled synthetic dataset and trains a small multiclass softmax classifier.
+- The three labels are generator-defined bullish, bearish, and neutral patterns; they are not future market outcomes.
+- Features are trend spread, short momentum, and average candle range, extracted through the existing validated market-analysis function.
+- Data is split by deterministic sample index into TRAIN, VALIDATION, and TEST partitions before fitting. Feature means and scales are fitted on TRAIN only to prevent preprocessing leakage.
+- The classifier is evaluated independently on validation and test partitions and reports accuracy, per-class accuracy, and a confusion matrix.
+- `classifySyntheticSnapshot(snapshot, model)` accepts SYNTHETIC snapshots only. The model is not connected to the decision engine, Smart Trading, or order lifecycle.
+- All outputs are marked synthetic and simulation-only. High fixture accuracy is not evidence of predictive ability on real markets.
