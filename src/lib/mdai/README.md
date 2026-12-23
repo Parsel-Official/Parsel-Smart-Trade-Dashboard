@@ -77,3 +77,12 @@ The demo execution core is isolated from React and browser APIs:
 - This implementation accepts `SYNTHETIC` snapshots only. No broker, exchange, live-price, network, or real order execution path is present; `executionAllowed` remains `false`.
 
 The displayed P&L is a deterministic simulation result, not a performance claim or a prediction of real-market outcomes.
+
+
+## Demo performance evaluation
+
+- `evaluateDemoPerformance(orders, startingCapitalUsd)` summarizes closed demo orders in chronological order.
+- Reports win/loss/breakeven counts, win rate, gross profit/loss, net P&L, return, profit factor, expectancy, and maximum drawdown.
+- Pending, filled, and cancelled orders are excluded. A closed order without a finite realized P&L is rejected.
+- The equity curve is calculated from the supplied simulated starting capital and realized synthetic P&L.
+- Reports are marked `SYNTHETIC_DEMO_LEDGER`; these metrics describe the simulator ledger only and do not predict or represent live-market performance.

@@ -5,6 +5,7 @@ import {
   cancelDemoOrder,
   closeDemoOrder,
   getDemoLedgerSummary,
+  evaluateDemoPerformance,
   createSyntheticSnapshot,
   evaluateDecision,
 } from "../../../lib/mdai";
@@ -89,6 +90,9 @@ export function SmartTrading({ opportunity }: { opportunity: MDAIOpportunity | n
   const canRun = Number.isFinite(Number(capital)) && Number(capital)>0
     && Number.isFinite(Number(risk)) && Number(risk)>0 && Number(risk)<=2
     && Number.isInteger(Number(maxTrades)) && Number(maxTrades)>=1 && Number(maxTrades)<=10;
+  const performance = useMemo(() => canRun
+    ? evaluateDemoPerformance(ledger.orders, Number(capital))
+    : null, [ledger.orders, capital, canRun]);
   const liveAssessment = useMemo(() => importedSnapshot
     ? evaluateDecision({ snapshot: importedSnapshot, riskPolicy })
     : null, [importedSnapshot, capital, risk, maxTrades, activeOrderCount]);
@@ -145,6 +149,27 @@ export function SmartTrading({ opportunity }: { opportunity: MDAIOpportunity | n
       <MetricBox label="سفارش‌های فعال" value={String(activeOrderCount).padStart(2,"0")} note={`${ledgerSummary.pending} در انتظار · ${ledgerSummary.filled} پرشده`}/>
       <MetricBox label="سود / زیان تحقق‌یافته" value={`$${ledgerSummary.realizedPnlUsd.toFixed(2)}`} note={`${ledgerSummary.closed} معامله بسته‌شده · صرفاً مصنوعی`} tone={ledgerSummary.realizedPnlUsd>=0?"good":"bad"}/>
     </div>
+    <section className={panel}>
+      <Heading title="Demo Performance · گزارش عملکرد" desc="محاسبات از معاملات بسته‌شده در دفتر کل فرضی؛ نتایج صرفاً Synthetic هستند." right={<Tag tone="warn">SIMULATION METRICS</Tag>}/>
+      {performance ? <>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <MetricBox label="معاملات بسته‌شده" value={String(performance.closedTrades)} note={`${performance.winningTrades} مثبت · ${performance.losingTrades} منفی`}/>
+          <MetricBox label="نرخ معاملات مثبت" value={performance.winRatePct===null?"—":`${performance.winRatePct.toFixed(1)}٪`} note={`${performance.breakevenTrades} سربه‌سر`} tone="good"/>
+          <MetricBox label="سود / زیان خالص" value={`$${performance.netPnlUsd.toFixed(2)}`} note={`بازده ${performance.returnPct.toFixed(2)}٪`} tone={performance.netPnlUsd>=0?"good":"bad"}/>
+          <MetricBox label="بیشترین افت سرمایه" value={`$${performance.maxDrawdownUsd.toFixed(2)}`} note={`${performance.maxDrawdownPct.toFixed(2)}٪ از اوج`} tone="warn"/>
+        </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          <div className="rounded-xl bg-[#091626] p-3"><div className="text-[9px] text-slate-500">Profit Factor</div><b className="mt-1 block text-sm">{performance.profitFactor===null?"—":performance.profitFactor.toFixed(2)}</b></div>
+          <div className="rounded-xl bg-[#091626] p-3"><div className="text-[9px] text-slate-500">میانگین نتیجه هر معامله</div><b className="mt-1 block text-sm">${performance.expectancyUsd===null?"—":performance.expectancyUsd.toFixed(2)}</b></div>
+          <div className="rounded-xl bg-[#091626] p-3"><div className="text-[9px] text-slate-500">سود ناخالص / زیان ناخالص</div><b className="mt-1 block text-sm">${performance.grossProfitUsd.toFixed(2)} / ${performance.grossLossUsd.toFixed(2)}</b></div>
+        </div>
+        <div className="mt-4 rounded-xl border border-slate-700 bg-[#091626] p-3">
+          <div className="mb-3 flex items-center justify-between"><b className="text-[10px]">تغییر نتیجه معاملات بسته‌شده</b><span className="text-[9px] text-slate-500">آخرین ۱۲ معامله · ترتیب زمانی</span></div>
+          {performance.equityCurve.length ? <div className="space-y-2">{performance.equityCurve.slice(-12).map(point=><div key={point.orderId} className="flex items-center gap-3 text-[9px]"><span className="w-16 shrink-0 text-slate-500">#{point.orderId.slice(-6)}</span><div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-800"><div className={`h-full rounded-full ${point.pnlUsd>=0?"bg-emerald-400":"bg-rose-400"}`} style={{width:`${Math.max(2,Math.min(100,Math.abs(point.pnlUsd)/Math.max(1,...performance.equityCurve.map(item=>Math.abs(item.pnlUsd)))*100))}%`}}/></div><span className={point.pnlUsd>=0?"w-20 text-left text-emerald-300":"w-20 text-left text-rose-300"}>{point.pnlUsd>=0?"+":""}${point.pnlUsd.toFixed(2)}</span></div>)}</div>:<p className="text-[10px] text-slate-500">پس از بستن معاملات فرضی، گزارش عملکرد اینجا نمایش داده می‌شود.</p>}
+        </div>
+      </> : <p className="text-[10px] text-amber-300">برای محاسبه گزارش، ابتدا سرمایه فرضی معتبر وارد کنید.</p>}
+      <p className="mt-3 text-[9px] leading-5 text-slate-500">{performance?.disclaimer ?? "گزارش فقط برای معاملات شبیه‌سازی‌شده است."}</p>
+    </section>
     <div className="grid gap-5 xl:grid-cols-[1.25fr_1fr]">
       <section className={panel}>
         <Heading title="MDAI · مرکز کنترل معاملات" desc="کنترل نشست شبیه‌سازی" right={<Tag tone={active?"good":"warn"}>{active?"SESSION ACTIVE":"SESSION IDLE"}</Tag>}/>
