@@ -12,6 +12,18 @@ function loadSavedOpportunity(): Opportunity | null {
       : null;
   } catch { return null; }
 }
+function loadStoredSettings<T extends Record<string, string>>(key: string, defaults: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(defaults).map(([name, fallback]) => [
+      name, typeof parsed[name] === "string" && parsed[name] ? parsed[name] : fallback,
+    ])) as T;
+  } catch { return defaults; }
+}
+const TRAINING_DEFAULTS = { asset: "Bitcoin (BTC/USD)", history: "۳ سال", timeframe: "۱ ساعت" };
+const DEMO_DEFAULTS = { capital: "1000", sl: "2", tp: "4", minHold: "۵ دقیقه", maxHold: "۴ ساعت", platform: "MetaTrader 5 · Demo" };
 type Page = "overview" | "training" | "demo" | "smart" | "intelligence";
 type Tone = "good" | "warn" | "bad" | "info";
 const assets = [{
@@ -78,7 +90,7 @@ function Card({
   children: React.ReactNode;
   className?: string;
 }) {
-  return <section className={cn("rounded-2xl border border-slate-700/70 bg-[#101d30]/90 p-4 shadow-[0_14px_40px_rgba(0,0,0,.14)] sm:p-5", className)}>{children}</section>;
+  return <section className={cn("min-w-0 w-full rounded-2xl border border-slate-700/70 bg-[#101d30]/90 p-4 shadow-[0_14px_40px_rgba(0,0,0,.14)] sm:p-5", className)}>{children}</section>;
 }
 function Metric({
   label,
@@ -129,15 +141,17 @@ function CandleChart() {
 }
 export const MDAITradingDashboard = () => {
   const [page, setPage] = useState<Page>("overview");
-  const [asset, setAsset] = useState("Bitcoin (BTC/USD)");
-  const [history, setHistory] = useState("۳ سال");
-  const [timeframe, setTimeframe] = useState("۱ ساعت");
-  const [capital, setCapital] = useState("1000");
-  const [sl, setSl] = useState("2");
-  const [tp, setTp] = useState("4");
-  const [minHold, setMinHold] = useState("۵ دقیقه");
-  const [maxHold, setMaxHold] = useState("۴ ساعت");
-  const [platform, setPlatform] = useState("MetaTrader 5 · Demo");
+  const [savedTrainingSettings] = useState(() => loadStoredSettings("avenor:training-settings:v1", TRAINING_DEFAULTS));
+  const [savedDemoSettings] = useState(() => loadStoredSettings("avenor:demo-settings:v1", DEMO_DEFAULTS));
+  const [asset, setAsset] = useState(savedTrainingSettings.asset);
+  const [history, setHistory] = useState(savedTrainingSettings.history);
+  const [timeframe, setTimeframe] = useState(savedTrainingSettings.timeframe);
+  const [capital, setCapital] = useState(savedDemoSettings.capital);
+  const [sl, setSl] = useState(savedDemoSettings.sl);
+  const [tp, setTp] = useState(savedDemoSettings.tp);
+  const [minHold, setMinHold] = useState(savedDemoSettings.minHold);
+  const [maxHold, setMaxHold] = useState(savedDemoSettings.maxHold);
+  const [platform, setPlatform] = useState(savedDemoSettings.platform);
   const [running, setRunning] = useState(false);
   const [toast, setToast] = useState("");
   const [assessment, setAssessment] = useState(false);
@@ -190,7 +204,7 @@ export const MDAITradingDashboard = () => {
     intelligence: "تحلیل هوشمند بازار"
   })[page], [page]);
   return <div dir="rtl" className="min-h-screen bg-[#07111f] text-slate-100">
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen min-w-0">
       <aside className="hidden w-[250px] shrink-0 flex-col border-l border-slate-800 bg-[#091522] p-5 lg:flex">
         <div className="mb-9 flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-cyan-300 to-blue-600 text-xl font-black text-[#071522] shadow-lg shadow-cyan-900/30">A</div><div><div className="font-black tracking-[.18em] text-white">AVENOR</div><div className="mt-1 text-[8px] tracking-[.19em] text-slate-500">MARKET INTELLIGENCE</div></div></div>
         <div className="mb-3 px-3 text-[9px] font-bold tracking-[.2em] text-slate-600">WORKSPACE</div>
@@ -198,9 +212,9 @@ export const MDAITradingDashboard = () => {
         <div className="mt-auto rounded-xl border border-emerald-400/15 bg-emerald-400/5 p-3"><div className="flex items-center gap-2 text-[10px] font-bold text-emerald-300"><span className="h-2 w-2 rounded-full bg-emerald-400" /> محیط نمایشی فعال</div><p className="mt-2 text-[9px] leading-5 text-slate-500">اتصال موتورهای هوشمند و سرویس‌های بازار هنوز برقرار نشده است.</p></div>
         <div className="mt-4 text-center text-[8px] tracking-widest text-slate-700">BUILT BY PARSEL</div>
       </aside>
-      <main className="mx-auto w-full max-w-[1540px] px-4 py-5 sm:px-7 lg:px-9 lg:py-8">
+      <main className="mx-auto min-w-0 w-full max-w-[1540px] px-4 py-5 sm:px-7 lg:px-9 lg:py-8">
         <header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><div className="text-[9px] font-bold tracking-[.2em] text-cyan-300">AVENOR / INTELLIGENCE CONSOLE</div><h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1><p className="mt-1 text-[10px] text-slate-500">داشبورد هوشمند تحلیل، آموزش و ارزیابی بازارهای مالی</p></div><div className="flex items-center gap-2"><span className="hidden rounded-full border border-slate-700 bg-slate-900 px-3 py-2 text-[9px] text-slate-400 sm:inline">◷ &nbsp; محیط شبیه‌سازی</span><div className="grid h-10 w-10 place-items-center rounded-full border border-cyan-400/20 bg-cyan-400/10 text-xs font-bold text-cyan-200">AI</div></div></header>
-        <div className="mb-5 flex gap-2 overflow-x-auto lg:hidden">{nav.map(n => <button key={n.id} onClick={() => setPage(n.id)} className={cn("shrink-0 rounded-xl border px-4 py-3 text-xs font-semibold", page === n.id ? "border-cyan-400/40 bg-cyan-400/10 text-cyan-200" : "border-slate-700 bg-slate-900 text-slate-400")}>{n.num} · {n.label}</button>)}</div>
+        <div className="mb-5 flex min-w-0 max-w-full gap-2 overflow-x-auto overscroll-x-contain lg:hidden">{nav.map(n => <button key={n.id} onClick={() => setPage(n.id)} className={cn("shrink-0 rounded-xl border px-4 py-3 text-xs font-semibold", page === n.id ? "border-cyan-400/40 bg-cyan-400/10 text-cyan-200" : "border-slate-700 bg-slate-900 text-slate-400")}>{n.num} · {n.label}</button>)}</div>
 
         {page === "overview" && <div className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Metric label="دارایی‌های آموزش‌دیده" value="۰۸" note="۶ تأیید شده · ۲ نیازمند بررسی" /><Metric label="وضعیت موتور MDAI" value="آماده‌سازی" note="اتصال عملیاتی برقرار نیست" /><Metric label="هشدارهای AMD" value="۰۲" note="در انتظار بررسی SI" tone="warn" /><Metric label="مجوز معامله واقعی" value="مسدود" note="تا عبور از دروازه‌های دمو" tone="bad" /></div>
@@ -234,7 +248,12 @@ export const MDAITradingDashboard = () => {
 
         {page === "training" && <div className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Metric label="دارایی‌های ثبت‌شده" value="۰۸" note="در حافظه آموزشی MDAI" /><Metric label="عبور از اعتبارسنجی" value="۰۶" note="تأیید نمونه توسط SI" tone="good" /><Metric label="در حال آموزش" value="۰۱" note="دریافت داده تاریخی" tone="warn" /><Metric label="هشدار AMD" value="۰۲" note="نیازمند بازبینی" tone="warn" /></div>
-          <Card><SectionTitle title="تعریف فرآیند آموزش جدید" desc="انتخاب بازار و محدوده داده تاریخی برای یادگیری MDAI" right={<Badge>MODULE 01</Badge>} /><div className="grid gap-3 md:grid-cols-3"><Field label="دارایی / بازار"><select className={inputClass} value={asset} onChange={e => setAsset(e.target.value)}>{["Bitcoin (BTC/USD)", "Ethereum (ETH/USD)", "Solana (SOL/USD)", "EUR/USD", "Gold (XAU/USD)"].map(x => <option key={x}>{x}</option>)}</select></Field><Field label="بازه تاریخی"><select className={inputClass} value={history} onChange={e => setHistory(e.target.value)}>{["۱۲ ماه", "۳ سال", "۵ سال", "۱۰ سال"].map(x => <option key={x}>{x}</option>)}</select></Field><Field label="تایم‌فریم داده"><select className={inputClass} value={timeframe} onChange={e => setTimeframe(e.target.value)}>{["۱۵ دقیقه", "۱ ساعت", "۴ ساعت", "روزانه"].map(x => <option key={x}>{x}</option>)}</select></Field></div><div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p className="text-[9px] text-slate-500">شروع واقعی آموزش پس از اتصال سرویس MDAI فعال خواهد شد.</p><div className="flex gap-2"><button onClick={() => notify("تنظیمات در نسخه نمایشی نگهداری شد.")} className="rounded-xl border border-slate-700 px-4 py-2.5 text-[10px] text-slate-300">ذخیره تنظیمات</button><button onClick={() => notify("موتور آموزش متصل نیست؛ هیچ فرآیند آموزشی اجرا نشد.")} className="rounded-xl bg-gradient-to-l from-cyan-600 to-blue-600 px-4 py-2.5 text-[10px] font-bold text-white">＋ شروع آموزش</button></div></div></Card>
+          <Card><SectionTitle title="تعریف فرآیند آموزش جدید" desc="انتخاب بازار و محدوده داده تاریخی برای یادگیری MDAI" right={<Badge>MODULE 01</Badge>} /><div className="grid gap-3 md:grid-cols-3"><Field label="دارایی / بازار"><select className={inputClass} value={asset} onChange={e => setAsset(e.target.value)}>{["Bitcoin (BTC/USD)", "Ethereum (ETH/USD)", "Solana (SOL/USD)", "EUR/USD", "Gold (XAU/USD)"].map(x => <option key={x}>{x}</option>)}</select></Field><Field label="بازه تاریخی"><select className={inputClass} value={history} onChange={e => setHistory(e.target.value)}>{["۱۲ ماه", "۳ سال", "۵ سال", "۱۰ سال"].map(x => <option key={x}>{x}</option>)}</select></Field><Field label="تایم‌فریم داده"><select className={inputClass} value={timeframe} onChange={e => setTimeframe(e.target.value)}>{["۱۵ دقیقه", "۱ ساعت", "۴ ساعت", "روزانه"].map(x => <option key={x}>{x}</option>)}</select></Field></div><div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p className="text-[9px] text-slate-500">شروع واقعی آموزش پس از اتصال سرویس MDAI فعال خواهد شد.</p><div className="flex gap-2"><button onClick={() => {
+                try {
+                  window.localStorage.setItem("avenor:training-settings:v1", JSON.stringify({ asset, history, timeframe }));
+                  notify("تنظیمات آموزش در همین مرورگر ذخیره شد.");
+                } catch { notify("ذخیره تنظیمات آموزش ممکن نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کنید."); }
+              }} className="rounded-xl border border-slate-700 px-4 py-2.5 text-[10px] text-slate-300">ذخیره تنظیمات</button><button onClick={() => notify("موتور آموزش متصل نیست؛ هیچ فرآیند آموزشی اجرا نشد.")} className="rounded-xl bg-gradient-to-l from-cyan-600 to-blue-600 px-4 py-2.5 text-[10px] font-bold text-white">＋ شروع آموزش</button></div></div></Card>
           <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]"><Card><SectionTitle title="تاریخچه یادگیری دارایی‌ها" desc="دقت، خطا، وضعیت آموزش و نتیجه ارزیابی SI" right={<button onClick={() => notify("سرویس خروجی گزارش هنوز پیاده‌سازی نشده است.")} className="rounded-lg border border-slate-700 px-3 py-2 text-[9px]">خروجی گزارش</button>} /><div className="overflow-x-auto"><table className="w-full min-w-[620px] text-right text-xs"><thead className="text-[9px] text-slate-500"><tr className="border-b border-slate-800"><th className="pb-3">دارایی</th><th className="pb-3">دقت*</th><th className="pb-3">خطا*</th><th className="pb-3">پیشرفت</th><th className="pb-3">وضعیت</th><th className="pb-3">آخرین آموزش</th></tr></thead><tbody>{assets.map(a => <tr key={a.name} className="border-b border-slate-800/70 last:border-0"><td className="py-3"><div className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-slate-800">{a.symbol}</span><div><b className="text-slate-200">{a.name}</b><div className="mt-1 text-[9px] text-slate-500">{a.pair}</div></div></div></td><td>{a.accuracy}</td><td>{a.error}</td><td><div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-gradient-to-l from-cyan-400 to-blue-500" style={{
                             width: `${a.progress}%`
                           }} /></div></td><td><Badge tone={a.tone}>{a.status}</Badge></td><td className="text-slate-500">{a.date}</td></tr>)}</tbody></table></div><p className="mt-3 text-[9px] text-slate-600">* تمام اعداد نمونه نمایشی هستند و معیار عملکرد واقعی MDAI نیستند.</p></Card>
@@ -266,7 +285,12 @@ export const MDAITradingDashboard = () => {
                 notify(running ? "شبیه‌سازی متوقف شد." : "فقط وضعیت نمایشی تغییر کرد؛ سفارشی ارسال نشد.");
               }} className="rounded-xl bg-gradient-to-l from-cyan-600 to-blue-600 px-4 py-2.5 text-[10px] font-bold text-white">{running ? "Ⅱ توقف" : "▶ شروع شبیه‌سازی"}</button></div></div>
           <div className="grid gap-5 xl:grid-cols-[1.35fr_1fr]"><Card><SectionTitle title="BTC / USD · نمودار کندل" desc="تایم‌فریم ۱ ساعت · داده شماتیک" right={<Badge>DEMO FEED</Badge>} /><CandleChart /><div className="mt-3 flex flex-wrap gap-4 text-[9px] text-slate-500"><span>● <span className="text-emerald-300">کندل صعودی</span></span><span>● <span className="text-rose-300">کندل نزولی</span></span><span>بدون اتصال به بازار زنده</span></div></Card>
-          <Card><SectionTitle title="شخصی‌سازی معامله دمو" desc="محدودیت‌های سرمایه و مدیریت ریسک" right={<Badge>RISK CONTROL</Badge>} /><div className="grid grid-cols-2 gap-3"><Field label="سرمایه مجاز · USD"><input className={inputClass} type="number" min="0" value={capital} onChange={e => setCapital(e.target.value)} /></Field><Field label="حد ضرر · درصد"><input className={inputClass} type="number" min="0" value={sl} onChange={e => setSl(e.target.value)} /></Field><Field label="حد سود · درصد"><input className={inputClass} type="number" min="0" value={tp} onChange={e => setTp(e.target.value)} /></Field><Field label="حداقل زمان نگهداری"><select className={inputClass} value={minHold} onChange={e => setMinHold(e.target.value)}>{["۱ دقیقه", "۵ دقیقه", "۱۵ دقیقه", "۱ ساعت"].map(x => <option key={x}>{x}</option>)}</select></Field><Field label="حداکثر زمان نگهداری"><select className={inputClass} value={maxHold} onChange={e => setMaxHold(e.target.value)}>{["۱ ساعت", "۴ ساعت", "۱۲ ساعت", "۲۴ ساعت"].map(x => <option key={x}>{x}</option>)}</select></Field><Field label="پلتفرم معاملاتی"><select className={inputClass} value={platform} onChange={e => setPlatform(e.target.value)}>{["MetaTrader 5 · Demo", "شبیه‌ساز داخلی"].map(x => <option key={x}>{x}</option>)}</select></Field></div><button onClick={() => notify("تنظیمات در حالت نمایشی تغییر کرد؛ اتصال و ذخیره‌سازی عملیاتی وجود ندارد.")} className="mt-4 w-full rounded-xl border border-slate-700 py-2.5 text-[10px] font-bold text-slate-200 hover:border-cyan-500/50">ذخیره تنظیمات دمو</button></Card></div>
+          <Card><SectionTitle title="شخصی‌سازی معامله دمو" desc="محدودیت‌های سرمایه و مدیریت ریسک" right={<Badge>RISK CONTROL</Badge>} /><div className="grid grid-cols-2 gap-3"><Field label="سرمایه مجاز · USD"><input className={inputClass} type="number" min="0" value={capital} onChange={e => setCapital(e.target.value)} /></Field><Field label="حد ضرر · درصد"><input className={inputClass} type="number" min="0" value={sl} onChange={e => setSl(e.target.value)} /></Field><Field label="حد سود · درصد"><input className={inputClass} type="number" min="0" value={tp} onChange={e => setTp(e.target.value)} /></Field><Field label="حداقل زمان نگهداری"><select className={inputClass} value={minHold} onChange={e => setMinHold(e.target.value)}>{["۱ دقیقه", "۵ دقیقه", "۱۵ دقیقه", "۱ ساعت"].map(x => <option key={x}>{x}</option>)}</select></Field><Field label="حداکثر زمان نگهداری"><select className={inputClass} value={maxHold} onChange={e => setMaxHold(e.target.value)}>{["۱ ساعت", "۴ ساعت", "۱۲ ساعت", "۲۴ ساعت"].map(x => <option key={x}>{x}</option>)}</select></Field><Field label="پلتفرم معاملاتی"><select className={inputClass} value={platform} onChange={e => setPlatform(e.target.value)}>{["MetaTrader 5 · Demo", "شبیه‌ساز داخلی"].map(x => <option key={x}>{x}</option>)}</select></Field></div><button onClick={() => {
+            try {
+              window.localStorage.setItem("avenor:demo-settings:v1", JSON.stringify({ capital, sl, tp, minHold, maxHold, platform }));
+              notify("تنظیمات دمو در همین مرورگر ذخیره شد؛ اتصال بروکر همچنان غیرفعال است.");
+            } catch { notify("ذخیره تنظیمات دمو ممکن نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کنید."); }
+          }} className="mt-4 w-full rounded-xl border border-slate-700 py-2.5 text-[10px] font-bold text-slate-200 hover:border-cyan-500/50">ذخیره تنظیمات دمو</button></Card></div>
           <div className="grid gap-5 lg:grid-cols-2"><Card><SectionTitle title="TAA · داور عملکرد معاملاتی" desc="Trade Assessment Arbiter" right={<Badge tone="info">MONITORING</Badge>} />{[{
                 label: "انضباط اجرای استراتژی",
                 state: "نیازمند بررسی",

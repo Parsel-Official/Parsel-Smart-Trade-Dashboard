@@ -71,3 +71,81 @@ test("ML decision gate is simulation-only and never creates an order", () => {
     riskPolicy: { capitalUsd: 10000, maxRiskPct: 1, maxConcurrentOrders: 2, activeOrderCount: 0 },
   }, model), /SYNTHETIC snapshots only/i);
 });
+
+test("registry rejects malformed parameter shapes and non-finite model values", () => {
+  const storage = new MemoryStorage();
+  const model = runSyntheticMLBenchmark(now, 60).evaluations[0].model;
+  assert.throws(() => registerSyntheticModel(storage, { ...model, means: [1, 2] } as never), /validated SYNTHETIC/i);
+  assert.throws(() => registerSyntheticModel(storage, { ...model, scales: [1, 1, 1, 1, 1, 1, 1, 0] } as never), /validated SYNTHETIC/i);
+  assert.throws(() => registerSyntheticModel(storage, {
+    ...model, weights: model.algorithm === "SOFTMAX" ? [[Number.NaN]] : undefined,
+  } as never), /validated SYNTHETIC/i);
+  registerSyntheticModel(storage, model);
+  const persisted = JSON.parse(storage.getItem("avenor:mdai-model-registry:v1")!);
+  persisted.models[0].classes = ["BULLISH"];
+  storage.setItem("avenor:mdai-model-registry:v1", JSON.stringify(persisted));
+  assert.equal(readModelRegistry(storage).models.length, 0);
+  assert.equal(getActiveSyntheticModel(storage), null);
+});
+
+test("registry export/import round-trips validated models and supports safe replacement", async () => {
+  const { exportModelRegistry, importModelRegistry } = await import("../src/lib/mdai/model-registry");
+  const source = new MemoryStorage();
+  const first = runSyntheticMLBenchmark(now, 60).evaluations[0].model;
+  registerSyntheticModel(source, first);
+  const serialized = exportModelRegistry(source, now + 1);
+  const target = new MemoryStorage();
+  const imported = importModelRegistry(target, serialized);
+  assert.equal(imported.models.length, 1);
+  assert.equal(imported.activeModelId, first.id);
+  assert.equal(getActiveSyntheticModel(target)?.id, first.id);
+
+  const second = runSyntheticMLBenchmark(now + 10_000, 60).evaluations[1].model;
+  registerSyntheticModel(target, second);
+  const replaced = importModelRegistry(target, serialized, "replace");
+  assert.equal(replaced.models.length, 1);
+  assert.equal(replaced.models[0].id, first.id);
+  assert.throws(() => importModelRegistry(target, "{broken"), /valid JSON/i);
+  const tampered = JSON.parse(serialized);
+  tampered.models[0].means[0] = Number.POSITIVE_INFINITY;
+  assert.throws(() => importModelRegistry(target, JSON.stringify(tampered)), /integrity validation/i);
+});
+
+test("registry enforces the model cap and safely reassigns active model on removal", async () => {
+  const { removeSyntheticModel } = await import("../src/lib/mdai/model-registry");
+  const storage = new MemoryStorage();
+  const base = runSyntheticMLBenchmark(now, 60).evaluations[0].model;
+  for (let index = 0; index < 14; index += 1) {
+    registerSyntheticModel(storage, { ...base, id: "softmax-model-" + index });
+  }
+  let registry = readModelRegistry(storage);
+  assert.equal(registry.models.length, 12);
+  const activeId = registry.activeModelId!;
+  registry = removeSyntheticModel(storage, activeId);
+  assert.equal(registry.models.length, 11);
+  assert.notEqual(registry.activeModelId, activeId);
+  assert.equal(getActiveSyntheticModel(storage)?.id, registry.activeModelId);
+  assert.throws(() => removeSyntheticModel(storage, "missing-model"), /not registered/i);
+});
+
+test("registry batch registration validates all models before a single atomic write", async () => {
+  const { registerSyntheticModels } = await import("../src/lib/mdai/model-registry");
+  const storage = new MemoryStorage();
+  const evaluations = runSyntheticMLBenchmark(now, 60).evaluations;
+  let writes = 0;
+  const counted = {
+    getItem: (key: string) => storage.getItem(key),
+    setItem: (key: string, value: string) => { writes += 1; storage.setItem(key, value); },
+  };
+  const registered = registerSyntheticModels(counted, evaluations.map(item => item.model), evaluations[1].model.id);
+  assert.equal(writes, 1);
+  assert.equal(registered.models.length, 2);
+  assert.equal(registered.activeModelId, evaluations[1].model.id);
+  const before = storage.getItem("avenor:mdai-model-registry:v1");
+  assert.throws(() => registerSyntheticModels(counted, [
+    evaluations[0].model,
+    { ...evaluations[1].model, means: [0] } as never,
+  ]), /batch rejected/i);
+  assert.equal(writes, 1);
+  assert.equal(storage.getItem("avenor:mdai-model-registry:v1"), before);
+});

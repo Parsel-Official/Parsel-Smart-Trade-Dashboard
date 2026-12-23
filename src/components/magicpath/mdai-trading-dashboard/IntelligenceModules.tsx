@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   createDemoOrder,
   fillDemoOrder,
@@ -10,10 +10,13 @@ import {
   evaluateDecision,
   runScenarioReplay,
   runSyntheticMLBenchmark,
-  registerSyntheticModel,
+  registerSyntheticModels,
   activateSyntheticModel,
   readModelRegistry,
   getActiveSyntheticModel,
+  exportModelRegistry,
+  importModelRegistry,
+  removeSyntheticModel,
   evaluateDecisionWithMLGate,
   runSyntheticModelValidation,
   runSyntheticWalkForwardValidation,
@@ -40,7 +43,7 @@ function readSaved<T>(key: string, fallback: T): T {
   try { const raw = window.localStorage.getItem(`avenor:${key}`); return raw ? JSON.parse(raw) as T : fallback; }
   catch { return fallback; }
 }
-const panel = "rounded-2xl border border-slate-700/70 bg-[#101d30]/90 p-4 shadow-[0_14px_40px_rgba(0,0,0,.14)] sm:p-5";
+const panel = "min-w-0 w-full rounded-2xl border border-slate-700/70 bg-[#101d30]/90 p-4 shadow-[0_14px_40px_rgba(0,0,0,.14)] sm:p-5";
 const field = "w-full rounded-xl border border-slate-700 bg-[#091626] px-3 py-2.5 text-xs text-slate-100 outline-none focus:border-cyan-400";
 function Tag({ children, tone = "info" }: { children: React.ReactNode; tone?: Tone }) {
   const colors: Record<Tone,string> = { good:"border-emerald-400/20 bg-emerald-400/10 text-emerald-300", warn:"border-amber-400/20 bg-amber-400/10 text-amber-300", bad:"border-rose-400/20 bg-rose-400/10 text-rose-300", info:"border-cyan-400/20 bg-cyan-400/10 text-cyan-200" };
@@ -160,7 +163,7 @@ export function SmartTrading({ opportunity }: { opportunity: MDAIOpportunity | n
     notify("Snapshot و خروجی کامل MDAI دریافت شد؛ سفارش نیازمند اعتبارسنجی مجدد است.");
   };
 
-  return <div className="space-y-5">
+  return <div className="min-w-0 w-full space-y-5">
     <div className="rounded-2xl border border-rose-400/25 bg-rose-400/5 p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><div className="text-xs font-bold text-rose-200">Sandbox only · اتصال بروکر غیرفعال</div><p className="mt-1 text-[10px] leading-5 text-slate-400">تمام سفارش‌ها فرضی‌اند. هیچ اتصال حساب، API بروکر یا اجرای واقعی وجود ندارد.</p></div><Tag tone="bad">REAL EXECUTION LOCKED</Tag></div></div>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <MetricBox label="وضعیت MDAI" value={active?"ACTIVE":"STANDBY"} note="هسته تصمیم‌گیری محلی" tone={active?"good":"warn"}/>
@@ -244,6 +247,7 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
   const [walkForwardError,setWalkForwardError]=useState("");
   const [registry,setRegistry]=useState(()=>typeof window!=="undefined"?readModelRegistry(window.localStorage):{schemaVersion:1 as const,updatedAt:0,activeModelId:null,models:[] as MLModel[]});
   const [activeModel,setActiveModel]=useState<MLModel | null>(()=>typeof window!=="undefined"?getActiveSyntheticModel(window.localStorage):null);
+  const registryFileInput=useRef<HTMLInputElement>(null);
   const [mlGateEnabled,setMlGateEnabled]=useState(false);
   const [mlGateResult,setMlGateResult]=useState<MLDecisionGateResult | null>(null);
   const runTraining=()=>{
@@ -251,9 +255,7 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
       const report=runSyntheticMLBenchmark(Date.now(),100);
       setBenchmark(report);
       setTrainingError("");
-      let nextRegistry=registry;
-      report.evaluations.forEach((evaluation)=>{nextRegistry=registerSyntheticModel(window.localStorage,evaluation.model)});
-      nextRegistry=activateSyntheticModel(window.localStorage,report.selectedModelId);
+      const nextRegistry=registerSyntheticModels(window.localStorage,report.evaluations.map(evaluation=>evaluation.model),report.selectedModelId);
       setRegistry(nextRegistry);
       const selected=nextRegistry.models.find((model)=>model.id===report.selectedModelId)??null;
       setActiveModel(selected);
@@ -299,6 +301,45 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
       notify("نسخه مدل فعال تغییر کرد؛ برای اعمال آن تحلیل را دوباره اجرا کنید.");
     } catch(error) { notify(error instanceof Error?error.message:"Model activation failed."); }
   };
+  const exportRegistry=()=>{
+    try {
+      const blob=new Blob([exportModelRegistry(window.localStorage)],{type:"application/json"});
+      const url=URL.createObjectURL(blob);
+      const anchor=document.createElement("a");
+      anchor.href=url;
+      anchor.download=`avenor-mdai-registry-${new Date().toISOString().slice(0,10)}.json`;
+      anchor.click();
+      window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+      notify("نسخه پشتیبان Registry دانلود شد.");
+    } catch(error) { notify(error instanceof Error?error.message:"Registry export failed."); }
+  };
+  const importRegistry=async(file?:File)=>{
+    if(!file)return;
+    try {
+      const next=importModelRegistry(window.localStorage,await file.text(),"merge");
+      setRegistry(next);
+      const selected=next.models.find(model=>model.id===next.activeModelId)??null;
+      setActiveModel(selected);
+      setValidationReport(null);
+      setValidationError("");
+      setMlGateEnabled(false);
+      setMlGateResult(null);
+      notify(`${next.models.length} نسخه مدل پس از اعتبارسنجی در Registry قرار گرفت.`);
+    } catch(error) { notify(error instanceof Error?error.message:"Registry import failed."); }
+    finally { if(registryFileInput.current)registryFileInput.current.value=""; }
+  };
+  const deleteRegisteredModel=(modelId:string)=>{
+    try {
+      const next=removeSyntheticModel(window.localStorage,modelId);
+      setRegistry(next);
+      const selected=next.models.find(model=>model.id===next.activeModelId)??null;
+      setActiveModel(selected);
+      setValidationReport(null);
+      setMlGateEnabled(false);
+      setMlGateResult(null);
+      notify("نسخه مدل حذف شد؛ مدل فعال دوباره تعیین شد.");
+    } catch(error) { notify(error instanceof Error?error.message:"Model removal failed."); }
+  };
   const notify=(s:string)=>{setToast(s);window.setTimeout(()=>setToast(""),2800)};
   const runReplay=()=>{
     try {
@@ -343,11 +384,11 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
     onSendOpportunity(opportunity);
     notify("Snapshot کامل و نتیجه موتور به Smart Trading ارسال شد.");
   };
-  const invalidate=()=>{setAnalysis(null);setSnapshot(null)};
+  const invalidate=()=>{setAnalysis(null);setSnapshot(null);setMlGateResult(null)};
   const market=analysis?.market;
   const entry=analysis?.entry;
   const directionTone=analysis?.direction==="BUY"?"good":analysis?.direction==="SELL"?"bad":"warn";
-  return <div className="space-y-5">
+  return <div className="min-w-0 w-full space-y-5">
     <div className="rounded-2xl border border-amber-400/20 bg-amber-400/5 p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><div className="text-xs font-bold text-amber-200">Market Intelligence · موتور MDAI متصل</div><p className="mt-1 text-[10px] leading-5 text-slate-400">تمام داده‌ها کندل‌های Synthetic تولیدشده محلی هستند؛ هیچ قیمت زنده یا سیگنال بازار واقعی استفاده نمی‌شود.</p></div><Tag tone="warn">SYNTHETIC DATA ONLY</Tag></div></div>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><MetricBox label="نمونه‌های پایش" value="۸۰" note="کندل مصنوعی در هر تحلیل"/><MetricBox label="وضعیت تصمیم" value={analysis?formatStatus(analysis.status):"—"} note="خروجی Decision Engine" tone={analysis?.status==="ELIGIBLE"?"good":"warn"}/><MetricBox label="جهت موتور" value={analysis?.direction??"WAIT"} note="نتیجه ارزیابی" tone={directionTone}/><MetricBox label="امتیاز موتور" value={analysis?`${analysis.score}/100`:"—"} note="امتیاز قواعد Prototype" /></div>
     <section className={panel}><Heading title="تحلیل هوشمند بازار" desc="اجرای هسته مستقل MDAI روی داده آزمایشی" right={<Tag tone="good">ENGINE CONNECTED</Tag>}/><div className="grid gap-3 md:grid-cols-[1fr_1fr_auto]"><Field label="دارایی / جفت‌ارز"><select className={field} value={pair} onChange={e=>{setPair(e.target.value);invalidate()}}>{["BTC/USD","ETH/USD","SOL/USD","EUR/USD","GBP/USD","XAU/USD"].map(x=><option key={x}>{x}</option>)}</select></Field><Field label="تایم‌فریم"><select className={field} value={timeframe} onChange={e=>{setTimeframe(e.target.value);invalidate()}}>{["15m","1H","4H","1D","1W"].map(x=><option key={x}>{x}</option>)}</select></Field><button onClick={runAnalysis} className="self-end rounded-xl bg-gradient-to-l from-cyan-600 to-blue-600 px-5 py-3 text-[10px] font-bold text-white">اجرای تحلیل MDAI</button></div></section>
@@ -442,8 +483,8 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
         {!walkForwardReport&&!walkForwardError&&<p className="mt-3 text-[9px] text-slate-500">برای مقایسه تعمیم زمانی دو الگوریتم، اجرای Walk-Forward را بزنید.</p>}
       </section>
       <div className="mt-4 rounded-xl border border-slate-700 bg-[#091626] p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-[10px]">Model Registry · نسخه‌های ذخیره‌شده در این مرورگر</b><Tag tone="info">{registry.models.length} models</Tag></div>
-        <div className="mt-3 space-y-2">{registry.models.length?registry.models.slice().reverse().map((model)=><div key={model.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-800/60 p-2"><div><b className="text-[10px]">{model.algorithm} · v{model.version}</b><p className="mt-1 text-[8px] text-slate-500">{new Date(model.trainedAt).toLocaleString()} · {model.id}</p></div>{registry.activeModelId===model.id?<Tag tone="good">Active</Tag>:<button onClick={()=>selectRegisteredModel(model.id)} className="rounded border border-cyan-500/30 px-2 py-1 text-[9px] text-cyan-200">Activate</button>}</div>):<p className="text-[9px] text-slate-500">هنوز مدلی ثبت نشده است. Benchmark را اجرا کنید.</p>}</div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><b className="text-[10px]">Model Registry · نسخه‌های ذخیره‌شده در این مرورگر</b><p className="mt-1 text-[8px] text-slate-500">مدیریت نسخه‌ها و پشتیبان JSON · فقط مدل‌های مصنوعی</p></div><div className="flex flex-wrap items-center gap-2"><Tag tone="info">{registry.models.length}/12 models</Tag><button onClick={exportRegistry} disabled={!registry.models.length} className="rounded border border-cyan-500/30 px-2 py-1.5 text-[9px] text-cyan-200 disabled:opacity-40">خروجی JSON</button><button onClick={()=>registryFileInput.current?.click()} className="rounded border border-slate-600 px-2 py-1.5 text-[9px] text-slate-200">ورود JSON</button><input ref={registryFileInput} type="file" accept="application/json,.json" className="hidden" onChange={event=>void importRegistry(event.target.files?.[0])}/></div></div>
+        <div className="mt-3 space-y-2">{registry.models.length?registry.models.slice().reverse().map((model)=><div key={model.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-800/60 p-2"><div><b className="text-[10px]">{model.algorithm} · v{model.version}</b><p className="mt-1 text-[8px] text-slate-500">{new Date(model.trainedAt).toLocaleString()} · {model.id}</p></div><div className="flex items-center gap-2">{registry.activeModelId===model.id?<Tag tone="good">Active</Tag>:<button onClick={()=>selectRegisteredModel(model.id)} className="rounded border border-cyan-500/30 px-2 py-1 text-[9px] text-cyan-200">Activate</button>}<button onClick={()=>deleteRegisteredModel(model.id)} className="rounded border border-rose-500/30 px-2 py-1 text-[9px] text-rose-200">حذف</button></div></div>):<p className="text-[9px] text-slate-500">هنوز مدلی ثبت نشده است. Benchmark را اجرا کنید.</p>}</div>
       </div>
       <div className="mt-4 rounded-xl border border-slate-700 bg-[#091626] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><b className="text-[10px]">Controlled MDAI Decision Gate</b><p className="mt-1 text-[9px] text-slate-500">مدل ML فقط می‌تواند تصمیم قواعد را تأیید کند یا به WAIT تبدیل کند؛ هرگز BUY/SELL مستقل تولید نمی‌کند.</p></div><button disabled={!activeModel} onClick={()=>{setMlGateEnabled(value=>!value);setMlGateResult(null);}} className="rounded-xl border border-cyan-500/30 px-3 py-2 text-[9px] text-cyan-200 disabled:opacity-40">{mlGateEnabled?"غیرفعال‌کردن فیلتر ML":"فعال‌کردن فیلتر ML"}</button></div>

@@ -134,3 +134,13 @@ The displayed P&L is a deterministic simulation result, not a performance claim 
 - Softmax and Nearest Centroid are independently retrained and compared on the same chronological windows.
 - Each fold fits feature scaling on its training rows only. The report includes fold-level accuracy/Macro-F1, aggregate metrics, and Macro-F1 standard deviation as a descriptive stability measure.
 - This is temporal leakage-control and software validation on synthetic generator data, not historical backtesting or evidence of real-market predictive performance.
+
+
+## Model registry governance and portable backups
+
+- Registry writes validate the complete model contract: semantic version, timestamp, fixed feature schema, class set, positive finite scales, and algorithm-specific parameter dimensions and numeric values.
+- Invalid persisted models are excluded during hydration; the active pointer is retained only when it resolves to a valid registered model.
+- Registry history is capped at 12 unique model IDs.
+- Models can be removed; removing the active model selects the newest remaining registered model or clears the active pointer.
+- JSON export bundles carry a format identifier and schema version. Import validates the entire bundle before writing, enforces a 2 MB payload limit and the 12-model cap, and supports merge or replace.
+- Import/export is a local portability feature for synthetic simulation models only. It does not create model provenance, certify model quality, or permit live-market inference or execution.
