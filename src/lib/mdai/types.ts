@@ -117,7 +117,7 @@ export interface DemoOrder {
 
 export interface DecisionEvent {
   id: string;
-  type: "ANALYSIS_COMPLETED" | "ORDER_ACCEPTED" | "ORDER_REJECTED" | "SAFETY_BLOCK";
+  type: "ANALYSIS_COMPLETED" | "ORDER_ACCEPTED" | "ORDER_CREATED" | "ORDER_FILLED" | "ORDER_CANCELLED" | "ORDER_CLOSED" | "ORDER_REJECTED" | "SAFETY_BLOCK";
   timestamp: number;
   decisionId: string;
   message: string;

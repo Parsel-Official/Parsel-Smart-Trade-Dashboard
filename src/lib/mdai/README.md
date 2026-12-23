@@ -63,3 +63,17 @@ The caller may display `result` in any UI or send it to a backend later. UI code
 
 ## Fixture scenarios
 `createSyntheticSnapshot(symbol, timeframe, scenario, now?)` supports `bull`, `bear`, and `balanced`. Fixtures are deterministic and clearly labeled `SYNTHETIC`; they are for product-flow integration and regression tests only.
+
+## Demo execution lifecycle
+
+The demo execution core is isolated from React and browser APIs:
+- `createDemoOrder(state, input)` re-runs `evaluateDecision` with the current active-order count and proposed order, then records a `PENDING` order only when MDAI and risk checks pass.
+- Each pending order stores its synthetic reference price and synthetic quantity at creation. Filling does not depend on whichever opportunity is currently selected in the UI.
+- `fillDemoOrder`, `cancelDemoOrder`, and `closeDemoOrder` enforce the allowed state transitions: PENDING → FILLED → CLOSED, or PENDING → CANCELLED.
+- Closing computes realized P&L from synthetic entry and exit prices; BUY and SELL direction are handled separately.
+- Invalid transitions append an `ORDER_REJECTED` event without mutating the order.
+- `decision-log.ts` provides immutable append-only event operations. The UI persists the ledger through the separate `demo-ledger-storage.ts` adapter.
+- Ledger storage uses the versioned `avenor:demo-ledger:v2` key. Legacy UI-only order records are not silently migrated into the new lifecycle model.
+- This implementation accepts `SYNTHETIC` snapshots only. No broker, exchange, live-price, network, or real order execution path is present; `executionAllowed` remains `false`.
+
+The displayed P&L is a deterministic simulation result, not a performance claim or a prediction of real-market outcomes.

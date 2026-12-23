@@ -1,9 +1,15 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  assessRisk,
+  createDemoOrder,
+  fillDemoOrder,
+  cancelDemoOrder,
+  closeDemoOrder,
+  getDemoLedgerSummary,
   createSyntheticSnapshot,
   evaluateDecision,
 } from "../../../lib/mdai";
+import { loadDemoLedger, saveDemoLedger } from "../../../lib/mdai/demo-ledger-storage";
+import type { DemoLedgerState } from "../../../lib/mdai/demo-execution";
 import type {
   AnalysisResult,
   MDAIOpportunity,
@@ -47,8 +53,9 @@ export function SmartTrading({ opportunity }: { opportunity: MDAIOpportunity | n
   const [orderSide,setOrderSide] = useState(() => readSaved("smart-order-side", "WAIT"));
   const [notional,setNotional] = useState("250");
   const [stopDistance,setStopDistance] = useState("1");
+  const [syntheticExitPrice,setSyntheticExitPrice] = useState("101");
   const [toast,setToast] = useState("");
-  const [orders,setOrders] = useState<{id:number;pair:string;side:string;status:string;size:string;time:string}[]>(() => readSaved("smart-orders", []));
+  const [ledger,setLedger] = useState<DemoLedgerState>(() => loadDemoLedger());
   const [logs,setLogs] = useState<string[]>(["MDAI decision core loaded","Synthetic-only data policy active","Real execution permanently disabled"]);
   const [importedSnapshot,setImportedSnapshot] = useState<MarketSnapshot | null>(() => opportunity?.snapshot ?? null);
   const [latestDecision,setLatestDecision] = useState<AnalysisResult | null>(() => opportunity?.decision ?? null);
@@ -60,7 +67,7 @@ export function SmartTrading({ opportunity }: { opportunity: MDAIOpportunity | n
   useEffect(() => { window.localStorage.setItem("avenor:smart-max-trades", JSON.stringify(maxTrades)); }, [maxTrades]);
   useEffect(() => { window.localStorage.setItem("avenor:smart-pair", JSON.stringify(pair)); }, [pair]);
   useEffect(() => { window.localStorage.setItem("avenor:smart-order-side", JSON.stringify(orderSide)); }, [orderSide]);
-  useEffect(() => { window.localStorage.setItem("avenor:smart-orders", JSON.stringify(orders)); }, [orders]);
+  useEffect(() => { saveDemoLedger(ledger); }, [ledger]);
   useEffect(() => {
     if (!opportunity) return;
     setImportedSnapshot(opportunity.snapshot);
@@ -70,7 +77,8 @@ export function SmartTrading({ opportunity }: { opportunity: MDAIOpportunity | n
     setLogs(v=>[`Opportunity imported: ${opportunity.pair} / ${opportunity.decision.direction}`,...v].slice(0,10));
   }, [opportunity]);
 
-  const activeOrderCount = orders.filter(o => o.status === "ثبت آزمایشی").length;
+  const activeOrderCount = ledger.orders.filter(o => o.status === "PENDING" || o.status === "FILLED").length;
+  const ledgerSummary = getDemoLedgerSummary(ledger);
   const riskPolicy: RiskPolicy = {
     capitalUsd: Number(capital),
     maxRiskPct: Number(risk),
@@ -104,25 +112,20 @@ export function SmartTrading({ opportunity }: { opportunity: MDAIOpportunity | n
       notionalUsd: Number(notional),
       stopDistancePct: Number(stopDistance),
     };
-    const decision = evaluateDecision({
+    const result = createDemoOrder(ledger, {
       snapshot: importedSnapshot,
       riskPolicy,
-      proposedOrder: proposal,
-      requestId: `smart-${Date.now()}`,
+      proposal,
+      now: Date.now(),
     });
-    setLatestDecision(decision);
-    if (decision.status !== "ELIGIBLE" || decision.direction !== proposal.direction || !decision.entry) {
-      setLogs(v=>[`ORDER BLOCKED: ${decision.reasons.filter(x=>x.severity==="BLOCKER").map(x=>x.message).join("; ") || "Decision engine returned WAIT"}`,...v].slice(0,10));
-      return notify("موتور تصمیم‌گیری یا کنترل ریسک سفارش را رد کرد.");
+    setLedger(result.state);
+    if (result.decision) setLatestDecision(result.decision);
+    if (!result.accepted) {
+      setLogs(v=>[`ORDER REJECTED: ${result.error ?? "MDAI validation failed"}`,...v].slice(0,10));
+      return notify(result.error ?? "موتور تصمیم‌گیری سفارش را رد کرد.");
     }
-    const riskCheck = assessRisk(riskPolicy, proposal);
-    if (!riskCheck.allowed || decision.executionAllowed) {
-      setLogs(v=>["SAFETY BLOCK: local demo order rejected",...v].slice(0,10));
-      return notify("کنترل ایمنی اجازه ثبت سفارش را نداد.");
-    }
-    setOrders(v=>[{id:Date.now(),pair,side:proposal.direction,status:"ثبت آزمایشی",size:`$${proposal.notionalUsd.toLocaleString("en-US")}`,time:new Date().toLocaleTimeString("fa-IR",{hour:"2-digit",minute:"2-digit"})},...v].slice(0,20));
-    setLogs(v=>[`DEMO ORDER ACCEPTED: ${proposal.direction} ${pair} · risk $${riskCheck.riskAmountUsd.toFixed(2)}`,...v].slice(0,10));
-    notify("سفارش فرضی پس از تأیید موتور در دفتر دمو ثبت شد.");
+    setLogs(v=>[`DEMO ORDER CREATED: ${proposal.direction} ${pair}`,...v].slice(0,10));
+    notify("سفارش در صف معاملات فرضی ثبت شد؛ برای شروع چرخه باید آن را با قیمت مصنوعی پر کنید.");
   };
   const acceptOpportunity = () => {
     if (!opportunity) return;
@@ -139,8 +142,8 @@ export function SmartTrading({ opportunity }: { opportunity: MDAIOpportunity | n
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <MetricBox label="وضعیت MDAI" value={active?"ACTIVE":"STANDBY"} note="هسته تصمیم‌گیری محلی" tone={active?"good":"warn"}/>
       <MetricBox label="موجودی فرضی" value={`$${Number(capital||0).toLocaleString("en-US")}`} note="سرمایه Sandbox"/>
-      <MetricBox label="سفارش‌های فعال" value={String(activeOrderCount).padStart(2,"0")} note="سفارش‌های فرضی باز"/>
-      <MetricBox label="ریسک هر سفارش" value={`${risk}%`} note="سقف تعریف‌شده" tone={Number(risk)<=2?"good":"bad"}/>
+      <MetricBox label="سفارش‌های فعال" value={String(activeOrderCount).padStart(2,"0")} note={`${ledgerSummary.pending} در انتظار · ${ledgerSummary.filled} پرشده`}/>
+      <MetricBox label="سود / زیان تحقق‌یافته" value={`$${ledgerSummary.realizedPnlUsd.toFixed(2)}`} note={`${ledgerSummary.closed} معامله بسته‌شده · صرفاً مصنوعی`} tone={ledgerSummary.realizedPnlUsd>=0?"good":"bad"}/>
     </div>
     <div className="grid gap-5 xl:grid-cols-[1.25fr_1fr]">
       <section className={panel}>
@@ -164,11 +167,11 @@ export function SmartTrading({ opportunity }: { opportunity: MDAIOpportunity | n
       <section className={panel}>
         <Heading title="Order Management" desc="ثبت سفارش فقط پس از تأیید مجدد موتور"/>
         <div className="grid gap-3 sm:grid-cols-2"><Field label="دارایی"><select className={field} value={pair} onChange={e=>setPair(e.target.value)}>{["BTC/USD","ETH/USD","SOL/USD","EUR/USD","GBP/USD","XAU/USD"].map(x=><option key={x}>{x}</option>)}</select></Field><Field label="جهت سفارش"><select className={field} value={orderSide} onChange={e=>setOrderSide(e.target.value)}><option value="BUY">BUY</option><option value="SELL">SELL</option><option value="WAIT">WAIT / عدم معامله</option></select></Field><Field label="ارزش فرضی سفارش · USD"><input className={field} type="number" min="1" value={notional} onChange={e=>setNotional(e.target.value)}/></Field><Field label="فاصله حد ضرر فرضی · ٪"><input className={field} type="number" min="0.1" max="100" step="0.1" value={stopDistance} onChange={e=>setStopDistance(e.target.value)}/></Field></div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700 bg-[#091626] p-3"><div className="text-[10px] text-slate-400">ریسک برآوردی: <b className="text-slate-100">${(Number(notional)*Number(stopDistance)/100||0).toFixed(2)}</b></div><button onClick={placeDemo} disabled={orderSide==="WAIT"} className="rounded-xl bg-cyan-600 px-4 py-2.5 text-[10px] font-bold disabled:cursor-not-allowed disabled:opacity-40">＋ اعتبارسنجی و ثبت سفارش فرضی</button></div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]"><Field label="قیمت خروج مصنوعی برای بستن معامله · فقط Demo"><input className={field} type="number" min="0.000001" step="any" value={syntheticExitPrice} onChange={e=>setSyntheticExitPrice(e.target.value)}/></Field><div className="flex flex-wrap items-end justify-between gap-2 rounded-xl border border-slate-700 bg-[#091626] p-3"><div className="text-[10px] text-slate-400">ریسک برآوردی: <b className="text-slate-100">${(Number(notional)*Number(stopDistance)/100||0).toFixed(2)}</b></div><button onClick={placeDemo} disabled={orderSide==="WAIT"} className="rounded-xl bg-cyan-600 px-4 py-2.5 text-[10px] font-bold disabled:cursor-not-allowed disabled:opacity-40">＋ اعتبارسنجی و ایجاد سفارش</button></div></div>
         {liveAssessment&&<div className="mt-3 rounded-xl border border-slate-700 bg-[#091626] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><b className="text-[10px]">ارزیابی زنده موتور روی Snapshot واردشده</b><Tag tone={liveAssessment.status==="ELIGIBLE"?"good":liveAssessment.status==="INELIGIBLE"?"bad":"warn"}>{formatStatus(liveAssessment.status)}</Tag></div><p className="mt-2 text-[10px] text-slate-400">{liveAssessment.direction} · امتیاز {liveAssessment.score}/100 · {liveAssessment.market.trend} · {liveAssessment.market.volatility}</p></div>}
-        <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[480px] text-right text-[10px]"><thead className="text-slate-500"><tr className="border-b border-slate-800"><th className="pb-3">شناسه</th><th>دارایی</th><th>سمت</th><th>ارزش</th><th>وضعیت</th></tr></thead><tbody>{orders.map(o=><tr key={o.id} className="border-b border-slate-800/70"><td className="py-3 font-mono text-slate-500">#{String(o.id).slice(-4)}</td><td>{o.pair}</td><td className={o.side==="BUY"?"text-emerald-300":"text-rose-300"}>{o.side}</td><td>{o.size}</td><td><Tag tone={o.status==="ثبت آزمایشی"?"warn":"info"}>{o.status}</Tag></td></tr>)}</tbody></table></div>
+        <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-right text-[10px]"><thead className="text-slate-500"><tr className="border-b border-slate-800"><th className="pb-3">شناسه</th><th>دارایی</th><th>سمت</th><th>ارزش</th><th>وضعیت</th><th>قیمت / P&L</th><th>عملیات دمو</th></tr></thead><tbody>{ledger.orders.map(o=><tr key={o.id} className="border-b border-slate-800/70"><td className="py-3 font-mono text-slate-500">#{o.id.slice(-6)}</td><td>{o.symbol}</td><td className={o.direction==="BUY"?"text-emerald-300":"text-rose-300"}>{o.direction}</td><td>${o.notionalUsd.toFixed(2)}</td><td><Tag tone={o.status==="CLOSED"?"good":o.status==="CANCELLED"?"bad":"warn"}>{o.status}</Tag></td><td>{o.status==="CLOSED"?`$${(o.realizedPnlUsd??0).toFixed(2)}`:o.entryPrice===null?"—":`Entry $${o.entryPrice.toFixed(4)}`}</td><td><div className="flex flex-wrap gap-1">{o.status==="PENDING"&&<><button onClick={()=>{const r=fillDemoOrder(ledger,o.id,o.referencePrice);setLedger(r.state);notify(r.accepted?"سفارش با قیمت مصنوعی پر شد.":r.error??"خطا");}} className="rounded border border-cyan-500/30 px-2 py-1 text-cyan-200">Fill</button><button onClick={()=>{const r=cancelDemoOrder(ledger,o.id);setLedger(r.state);notify(r.accepted?"سفارش لغو شد.":r.error??"خطا");}} className="rounded border border-rose-500/30 px-2 py-1 text-rose-200">Cancel</button></>}{o.status==="FILLED"&&<button onClick={()=>{const r=closeDemoOrder(ledger,o.id,Number(syntheticExitPrice));setLedger(r.state);notify(r.accepted?`معامله بسته شد؛ P&L: $${(r.order?.realizedPnlUsd??0).toFixed(2)}`:r.error??"خطا");}} className="rounded border border-emerald-500/30 px-2 py-1 text-emerald-200">Close</button>}</div></td></tr>)}</tbody></table></div>
       </section>
-      <section className={panel}><Heading title="MDAI Decision Log" desc="ردپای تصمیم‌های واقعی موتور در محیط آزمایشی"/><div className="space-y-3">{logs.map((l,i)=><div key={i} className="flex gap-3 border-b border-slate-800 pb-3 last:border-0"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-cyan-400"/><span className="text-[10px] leading-5 text-slate-400">{l}</span></div>)}</div>{latestDecision&&<div className="mt-4 rounded-xl border border-slate-700 bg-[#091626] p-3"><div className="mb-2 flex items-center justify-between"><b className="text-[10px]">Latest decision reasons</b><Tag tone="info">{latestDecision.requestId}</Tag></div><ul className="space-y-2">{latestDecision.reasons.slice(0,6).map((reason,i)=><li key={i} className="text-[9px] leading-5 text-slate-400">• [{reason.severity}] {reason.message}</li>)}</ul></div>}</section>
+      <section className={panel}><Heading title="MDAI Decision & Execution Log" desc="رویدادهای append-only؛ تاریخچه سفارش و تغییر وضعیت"/><div className="space-y-3">{[...ledger.events.slice().reverse().map(e=>e.message),...logs].slice(0,14).map((l,i)=><div key={i} className="flex gap-3 border-b border-slate-800 pb-3 last:border-0"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-cyan-400"/><span className="text-[10px] leading-5 text-slate-400">{l}</span></div>)}</div>{latestDecision&&<div className="mt-4 rounded-xl border border-slate-700 bg-[#091626] p-3"><div className="mb-2 flex items-center justify-between"><b className="text-[10px]">Latest decision reasons</b><Tag tone="info">{latestDecision.requestId}</Tag></div><ul className="space-y-2">{latestDecision.reasons.slice(0,6).map((reason,i)=><li key={i} className="text-[9px] leading-5 text-slate-400">• [{reason.severity}] {reason.message}</li>)}</ul></div>}</section>
     </div>
     {toast&&<div role="status" className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-cyan-400/30 bg-[#152a40] px-5 py-3 text-center text-[10px] text-cyan-50 shadow-2xl">{toast}</div>}
   </div>;
