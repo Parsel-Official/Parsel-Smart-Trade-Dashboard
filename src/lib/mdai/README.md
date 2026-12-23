@@ -126,3 +126,11 @@ The displayed P&L is a deterministic simulation result, not a performance claim 
 - Drift stress tests apply deterministic volatility, momentum, volume, and combined feature-distribution shifts to the held-out synthetic TEST features.
 - Population Stability Index (PSI), drifted-feature count, accuracy, Macro-F1, Brier score, and ECE are reported for each synthetic perturbation.
 - These controlled shifts are software robustness diagnostics only. They are not observed market regimes, real-market validation, or permission to produce live signals or execute orders.
+
+## Synthetic walk-forward temporal validation
+
+- `walk-forward-validation.ts` sorts deterministic synthetic samples by their generated timestamps and runs four expanding-window folds.
+- Each fold trains on earlier timestamps and tests on the immediately following unseen time block; all samples sharing a timestamp stay in the same partition.
+- Softmax and Nearest Centroid are independently retrained and compared on the same chronological windows.
+- Each fold fits feature scaling on its training rows only. The report includes fold-level accuracy/Macro-F1, aggregate metrics, and Macro-F1 standard deviation as a descriptive stability measure.
+- This is temporal leakage-control and software validation on synthetic generator data, not historical backtesting or evidence of real-market predictive performance.

@@ -16,6 +16,7 @@ import {
   getActiveSyntheticModel,
   evaluateDecisionWithMLGate,
   runSyntheticModelValidation,
+  runSyntheticWalkForwardValidation,
 } from "../../../lib/mdai";
 import { loadDemoLedger, saveDemoLedger } from "../../../lib/mdai/demo-ledger-storage";
 import type { DemoLedgerState } from "../../../lib/mdai/demo-execution";
@@ -30,6 +31,7 @@ import type {
   MLModel,
   MLDecisionGateResult,
   SyntheticModelValidationReport,
+  SyntheticWalkForwardReport,
 } from "../../../lib/mdai";
 
 type Tone = "good" | "warn" | "bad" | "info";
@@ -238,6 +240,8 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
   const [trainingError,setTrainingError]=useState("");
   const [validationReport,setValidationReport]=useState<SyntheticModelValidationReport | null>(null);
   const [validationError,setValidationError]=useState("");
+  const [walkForwardReport,setWalkForwardReport]=useState<SyntheticWalkForwardReport | null>(null);
+  const [walkForwardError,setWalkForwardError]=useState("");
   const [registry,setRegistry]=useState(()=>typeof window!=="undefined"?readModelRegistry(window.localStorage):{schemaVersion:1 as const,updatedAt:0,activeModelId:null,models:[] as MLModel[]});
   const [activeModel,setActiveModel]=useState<MLModel | null>(()=>typeof window!=="undefined"?getActiveSyntheticModel(window.localStorage):null);
   const [mlGateEnabled,setMlGateEnabled]=useState(false);
@@ -272,6 +276,15 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
       notify("Calibration و آزمون Drift مصنوعی کامل شد.");
     } catch(error) {
       setValidationError(error instanceof Error?error.message:"Model validation failed.");
+    }
+  };
+  const runWalkForward=()=>{
+    try {
+      setWalkForwardReport(runSyntheticWalkForwardValidation(Date.now(),150));
+      setWalkForwardError("");
+      notify("Walk-Forward با چهار پنجره زمانی مصنوعی کامل شد.");
+    } catch(error) {
+      setWalkForwardError(error instanceof Error?error.message:"Walk-forward validation failed.");
     }
   };
   const selectRegisteredModel=(modelId:string)=>{
@@ -395,6 +408,38 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
           <p className="mt-3 text-[8px] leading-5 text-slate-500">{validationReport.limitations.join(" ")}</p>
         </>}
         {!validationReport&&!validationError&&<p className="mt-3 text-[9px] text-slate-500">پس از اجرای Benchmark، گزارش کالیبراسیون و Drift اینجا نمایش داده می‌شود.</p>}
+      </section>
+      <section className="mt-4 rounded-xl border border-slate-700 bg-[#091626] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><b className="text-[10px]">Walk-Forward Validation · Temporal Generalization</b><p className="mt-1 text-[9px] text-slate-500">چهار پنجره زمانی متوالی؛ آموزش فقط روی گذشته و آزمون روی بازه بعدیِ دیده‌نشده</p></div>
+          <button onClick={runWalkForward} className="rounded-xl bg-cyan-600 px-3 py-2 text-[9px] font-bold text-white">اجرای Walk-Forward</button>
+        </div>
+        {walkForwardError&&<p className="mt-2 text-[9px] text-rose-300">{walkForwardError}</p>}
+        {walkForwardReport&&<>
+          <div className="mt-3 flex flex-wrap gap-2"><Tag tone="warn">SYNTHETIC ONLY</Tag><Tag>{walkForwardReport.foldCount} زمانی Fold</Tag><Tag>{walkForwardReport.samplesPerClass*3} نمونه مصنوعی</Tag><Tag tone="good">منتخب: {walkForwardReport.selectedAlgorithm}</Tag></div>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            {walkForwardReport.summary.map((item)=><div key={item.algorithm} className="rounded-lg border border-slate-700 p-3">
+              <b className="text-[10px]">{item.algorithm}</b>
+              <div className="mt-2 grid grid-cols-2 gap-2 text-[9px]">
+                <div><span className="text-slate-500">Avg Accuracy</span><b className="block mt-1">{(item.averageAccuracy*100).toFixed(1)}٪</b></div>
+                <div><span className="text-slate-500">Avg Macro-F1</span><b className="block mt-1">{(item.averageMacroF1*100).toFixed(1)}٪</b></div>
+                <div><span className="text-slate-500">F1 Stability σ</span><b className="block mt-1">{(item.foldStability*100).toFixed(2)}٪</b></div>
+                <div><span className="text-slate-500">Samples</span><b className="block mt-1">{item.totalSamples}</b></div>
+              </div>
+            </div>)}
+          </div>
+          <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[640px] text-right text-[9px]">
+            <thead className="text-slate-500"><tr><th className="p-2">Fold</th><th>Train Samples</th><th>Test Samples</th><th>Train End</th><th>Test Start</th><th>Softmax F1</th><th>Centroid F1</th></tr></thead>
+            <tbody>{walkForwardReport.folds.map((fold)=><tr key={fold.fold} className="border-t border-slate-800">
+              <td className="p-2">{fold.fold}</td><td>{fold.trainSamples}</td><td>{fold.testSamples}</td>
+              <td>{new Date(fold.trainEnd).toLocaleDateString()}</td><td>{new Date(fold.testStart).toLocaleDateString()}</td>
+              <td>{(fold.evaluations.find((item)=>item.algorithm==="SOFTMAX")!.metrics.macroF1*100).toFixed(1)}٪</td>
+              <td>{(fold.evaluations.find((item)=>item.algorithm==="NEAREST_CENTROID")!.metrics.macroF1*100).toFixed(1)}٪</td>
+            </tr>)}</tbody>
+          </table></div>
+          <p className="mt-3 text-[8px] leading-5 text-slate-500">{walkForwardReport.limitations.join(" ")}</p>
+        </>}
+        {!walkForwardReport&&!walkForwardError&&<p className="mt-3 text-[9px] text-slate-500">برای مقایسه تعمیم زمانی دو الگوریتم، اجرای Walk-Forward را بزنید.</p>}
       </section>
       <div className="mt-4 rounded-xl border border-slate-700 bg-[#091626] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-[10px]">Model Registry · نسخه‌های ذخیره‌شده در این مرورگر</b><Tag tone="info">{registry.models.length} models</Tag></div>

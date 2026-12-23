@@ -67,7 +67,7 @@ export interface MLPrediction {
   simulationOnly: true;
 }
 type Split = "TRAIN" | "VALIDATION" | "TEST";
-export interface MLSyntheticSample { id: string; label: MLClass; split: Split; features: MLFeatureVector; }
+export interface MLSyntheticSample { id: string; label: MLClass; split: Split; timestamp: number; features: MLFeatureVector; }
 type Sample = MLSyntheticSample;
 const CLASSES: MLClass[] = ["BEARISH", "NEUTRAL", "BULLISH"];
 const TIMEFRAME: Timeframe = "1h";
@@ -140,7 +140,7 @@ function dataset(now: number, perClass: number): Sample[] {
     for (let i = 0; i < perClass; i += 1) {
       const split: Split = i % 5 === 0 ? "TEST" : i % 5 === 1 ? "VALIDATION" : "TRAIN";
       const snapshot = syntheticSnapshot(label, 91_117 + classIndex * 91_009 + i * 131, now - i * INTERVAL);
-      rows.push({ id: label.toLowerCase() + "-" + i, label, split, features: extractMLFeatures(snapshot) });
+      rows.push({ id: label.toLowerCase() + "-" + i, label, split, timestamp: snapshot.generatedAt, features: extractMLFeatures(snapshot) });
     }
   });
   return rows;
@@ -250,6 +250,29 @@ function evaluate(rows: Sample[], model: MLModel): MLModelMetrics {
     macroF1: CLASSES.reduce((sum, label) => sum + byClass[label].f1, 0) / CLASSES.length,
     errors,
   };
+}
+
+export function trainSyntheticMLModelOnRows(
+  rows: MLSyntheticSample[], algorithm: MLModelAlgorithm, trainedAt: number,
+): MLModel {
+  if (!rows.length || rows.some((row) => !Number.isFinite(row.timestamp) || row.timestamp <= 0)) {
+    throw new Error("Training rows must contain valid synthetic timestamps.");
+  }
+  if (CLASSES.some((label) => !rows.some((row) => row.label === label))) {
+    throw new Error("Walk-forward training requires examples from all three classes.");
+  }
+  const scaler = fitScaler(rows);
+  return trainModel(algorithm, rows, scaler, trainedAt);
+}
+
+export function evaluateSyntheticMLRows(rows: MLSyntheticSample[], model: MLModel): MLModelMetrics {
+  if (model.source !== "SYNTHETIC" || model.simulationOnly !== true) {
+    throw new Error("Evaluation accepts SYNTHETIC simulation-only models.");
+  }
+  if (rows.some((row) => !Number.isFinite(row.timestamp) || row.timestamp <= 0)) {
+    throw new Error("Evaluation rows must contain valid synthetic timestamps.");
+  }
+  return evaluate(rows, model);
 }
 
 export function generateSyntheticMLSamples(now = 1_800_000_000_000, samplesPerClass = 100): MLSyntheticSample[] {
