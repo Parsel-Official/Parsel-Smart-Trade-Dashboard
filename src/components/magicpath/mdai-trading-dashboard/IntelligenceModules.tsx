@@ -44,6 +44,10 @@ function Field({label,children}:{label:string;children:React.ReactNode}) {
 }
 function formatDirection(direction: string) { return direction === "BUY" ? "BUY" : direction === "SELL" ? "SELL" : "WAIT"; }
 function formatStatus(status: string) { return status === "ELIGIBLE" ? "واجد شرایط" : status === "INELIGIBLE" ? "رد شده" : "در انتظار / عدم ورود"; }
+function formatReplayScenario(scenario: string) {
+  const labels: Record<string,string> = { bull:"صعودی", bear:"نزولی", balanced:"خنثی", "volatility-spike":"جهش نوسان", "trend-reversal":"تغییر جهت روند", "extended-sideways":"رنج طولانی", "noisy-market":"بازار پرنویز", "incomplete-data":"داده ناقص", "invalid-ohlc":"کندل نامعتبر" };
+  return labels[scenario] ?? scenario;
+}
 
 export function SmartTrading({ opportunity }: { opportunity: MDAIOpportunity | null }) {
   const [mode,setMode] = useState("نیمه‌خودکار");
@@ -268,25 +272,31 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
     </div>
     <section className={panel}><Heading title="Scenario Analysis" desc="انتخاب سناریوی مصنوعی برای آزمون مسیرهای موتور"/><div className="grid gap-3 md:grid-cols-3">{[{id:"bull" as Scenario,name:"سناریوی صعودی",desc:"کندل‌های صعودی ساختگی",tone:"good" as Tone},{id:"bear" as Scenario,name:"سناریوی نزولی",desc:"کندل‌های نزولی ساختگی",tone:"bad" as Tone},{id:"balanced" as Scenario,name:"سناریوی خنثی",desc:"کندل‌های بدون روند",tone:"warn" as Tone}].map(x=><button key={x.id} onClick={()=>{setScenario(x.id);invalidate()}} className={cx("rounded-xl border p-3 text-right",scenario===x.id?"border-cyan-400/50 bg-cyan-400/5":"border-slate-700 bg-[#091626]")}><div className="flex items-center justify-between"><b className="text-xs">{x.name}</b><Tag tone={x.tone}>{x.id===scenario?"انتخاب‌شده":"سناریو"}</Tag></div><p className="mt-2 text-[9px] text-slate-500">{x.desc}</p></button>)}</div><div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#091626] p-3"><div><div className="text-xs font-bold">خروجی نهایی موتور</div><p className="mt-1 text-[10px] text-slate-400">{analysis?`${analysis.direction} · ${formatStatus(analysis.status)} · ${analysis.score}/100 · executionAllowed=false`:"برای مشاهده خروجی، تحلیل را اجرا کنید."}</p></div><button onClick={send} disabled={!analysis} className="rounded-xl bg-cyan-600 px-4 py-2.5 text-[10px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">ارسال Snapshot و تصمیم به Smart Trading</button></div></section>
     <section className={panel}>
-      <Heading title="Scenario Replay & Risk Profile Comparison" desc="اجرای یکسان ۱۵ سناریو روی ۵ تایم‌فریم؛ مقایسه دو پیکربندی محدودیت ریسک" right={<Tag tone="warn">SYNTHETIC REPLAY</Tag>}/>
+      <Heading title="Scenario Replay & Risk Profile Comparison" desc="آزمون ۹ نوع وضعیت مصنوعی روی ۵ تایم‌فریم؛ مقایسه کیفیت داده، تصمیم موتور و دو پروفایل ریسک" right={<Tag tone="warn">SYNTHETIC REPLAY</Tag>}/>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#091626] p-3">
-        <div><b className="text-xs">آزمون ماتریسی MDAI</b><p className="mt-1 text-[9px] text-slate-500">۳ سناریو × ۵ تایم‌فریم · بدون داده بازار زنده یا سفارش واقعی</p></div>
-        <button onClick={runReplay} className="rounded-xl bg-cyan-600 px-4 py-2.5 text-[10px] font-bold text-white">اجرای ۱۵ سناریو</button>
+        <div><b className="text-xs">آزمون پایداری MDAI</b><p className="mt-1 text-[9px] text-slate-500">۹ وضعیت × ۵ تایم‌فریم = ۴۵ اجرا · داده‌ها کاملاً مصنوعی هستند</p></div>
+        <button onClick={runReplay} className="rounded-xl bg-cyan-600 px-4 py-2.5 text-[10px] font-bold text-white">اجرای ۴۵ آزمون</button>
       </div>
       {replayError&&<p className="mt-3 text-[10px] text-rose-300">{replayError}</p>}
       {replay&&<>
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <MetricBox label="سناریوهای اجراشده" value={String(replay.scenariosRun)} note="تمام نتایج مصنوعی"/>
+          <MetricBox label="آزمون‌های اجراشده" value={String(replay.scenariosRun)} note="۹ وضعیت × ۵ تایم‌فریم"/>
           <MetricBox label="واجد شرایط · محافظه‌کارانه" value={String(replay.conservative.eligible)} note={`رد ریسک: ${replay.conservative.riskRejected}`} tone="warn"/>
           <MetricBox label="واجد شرایط · متوازن" value={String(replay.balanced.eligible)} note={`رد ریسک: ${replay.balanced.riskRejected}`} tone="good"/>
-          <MetricBox label="تصمیم‌های WAIT" value={String(replay.balanced.wait)} note="برای هر دو پیکربندی یکسان"/>
+          <MetricBox label="تصمیم‌های WAIT" value={String(replay.balanced.wait)} note="داده ناکافی یا نبود شرایط ورود"/>
+        </div>
+        <div className="mt-3 grid grid-cols-3 gap-3">
+          <MetricBox label="داده معتبر" value={String(replay.dataQuality.valid)} note="قابل تحلیل از نظر ساختار"/>
+          <MetricBox label="داده ناکافی" value={String(replay.dataQuality.insufficient)} note="تعداد کندل کمتر از حداقل" tone="warn"/>
+          <MetricBox label="داده نامعتبر" value={String(replay.dataQuality.invalid)} note="خطای ساختار OHLCV" tone="bad"/>
         </div>
         <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[600px] text-right text-[10px]">
-            <thead className="text-slate-500"><tr className="border-b border-slate-800"><th className="pb-3">سناریو</th><th>تایم‌فریم</th><th>تصمیم پایه</th><th>محافظه‌کارانه</th><th>متوازن</th></tr></thead>
+          <table className="w-full min-w-[760px] text-right text-[10px]">
+            <thead className="text-slate-500"><tr className="border-b border-slate-800"><th className="pb-3">سناریو</th><th>تایم‌فریم</th><th>کیفیت داده</th><th>تصمیم پایه</th><th>محافظه‌کارانه</th><th>متوازن</th></tr></thead>
             <tbody>{replay.rows.map((row,index)=><tr key={index} className="border-b border-slate-800/70">
-              <td className="py-2.5">{row.scenario==="bull"?"صعودی":row.scenario==="bear"?"نزولی":"خنثی"}</td>
+              <td className="py-2.5">{formatReplayScenario(row.scenario)}</td>
               <td>{row.timeframe}</td>
+              <td><Tag tone={row.dataQuality==="VALID"?"good":row.dataQuality==="INVALID"?"bad":"warn"}>{row.dataQuality==="VALID"?"معتبر":row.dataQuality==="INVALID"?"نامعتبر":"ناکافی"} · {row.sampleSize}</Tag></td>
               <td>{row.balanced.direction}</td>
               <td><Tag tone={row.conservative.status==="ELIGIBLE"?"good":row.conservative.status==="INELIGIBLE"?"bad":"warn"}>{row.conservative.status==="ELIGIBLE"?"مجاز":row.conservative.status==="INELIGIBLE"?"رد ریسک":"WAIT"}</Tag></td>
               <td><Tag tone={row.balanced.status==="ELIGIBLE"?"good":row.balanced.status==="INELIGIBLE"?"bad":"warn"}>{row.balanced.status==="ELIGIBLE"?"مجاز":row.balanced.status==="INELIGIBLE"?"رد ریسک":"WAIT"}</Tag></td>

@@ -88,10 +88,12 @@ The displayed P&L is a deterministic simulation result, not a performance claim 
 - Reports are marked `SYNTHETIC_DEMO_LEDGER`; these metrics describe the simulator ledger only and do not predict or represent live-market performance.
 
 
-## Synthetic scenario replay
+## Synthetic scenario replay and robustness checks
 
-- `runScenarioReplay(symbol, now)` runs a deterministic matrix of three synthetic regimes (bull, bear, balanced) across five timeframes.
-- Each scenario is evaluated under conservative and balanced risk profiles using the same synthetic proposal.
-- The report compares decision eligibility, BUY/SELL/WAIT counts, and risk-gate rejections.
-- This is a decision/risk regression harness, not historical backtesting: it does not simulate fills, returns, slippage, or future performance.
+- `runScenarioReplay(symbol, now)` runs nine deterministic synthetic cases across five timeframes (45 evaluations): bull, bear, balanced, volatility spike, trend reversal, extended sideways, noisy market, incomplete data, and invalid OHLC.
+- Each snapshot is evaluated under conservative and balanced risk profiles using the same synthetic proposal where the base decision is directional.
+- The report compares BUY/SELL/WAIT decisions, risk-gate outcomes, sample sizes, and data-quality classifications (`VALID`, `INSUFFICIENT`, `INVALID`).
+- Incomplete and malformed candle sets are expected to fail closed into `WAIT`; they must not produce an eligible decision.
+- Repeating the same symbol and timestamp produces the same scenario outcomes.
+- This is a data-quality/decision regression harness, not historical backtesting: it does not simulate fills, returns, slippage, or future performance.
 - Every decision remains `SIMULATION_ONLY` with `executionAllowed=false`.
