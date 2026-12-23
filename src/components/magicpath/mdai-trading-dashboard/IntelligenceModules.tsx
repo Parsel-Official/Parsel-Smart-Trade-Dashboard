@@ -8,6 +8,7 @@ import {
   evaluateDemoPerformance,
   createSyntheticSnapshot,
   evaluateDecision,
+  runScenarioReplay,
 } from "../../../lib/mdai";
 import { loadDemoLedger, saveDemoLedger } from "../../../lib/mdai/demo-ledger-storage";
 import type { DemoLedgerState } from "../../../lib/mdai/demo-execution";
@@ -17,6 +18,7 @@ import type {
   MarketSnapshot,
   RiskPolicy,
   Timeframe,
+  ScenarioReplayReport,
 } from "../../../lib/mdai";
 
 type Tone = "good" | "warn" | "bad" | "info";
@@ -215,7 +217,21 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
   const [toast,setToast]=useState("");
   const [history,setHistory]=useState<string[]>([]);
   const [scenario,setScenario]=useState<Scenario>("balanced");
+  const [replay,setReplay]=useState<ScenarioReplayReport | null>(null);
+  const [replayError,setReplayError]=useState("");
   const notify=(s:string)=>{setToast(s);window.setTimeout(()=>setToast(""),2800)};
+  const runReplay=()=>{
+    try {
+      const report=runScenarioReplay(pair);
+      setReplay(report);
+      setReplayError("");
+      notify(`آزمون سناریویی با ${report.scenariosRun} حالت مصنوعی کامل شد.`);
+    } catch (error) {
+      setReplay(null);
+      setReplayError(error instanceof Error?error.message:"Scenario replay failed.");
+      notify("اجرای آزمون سناریویی ناموفق بود.");
+    }
+  };
   const runAnalysis=()=>{
     const nextSnapshot=createSyntheticSnapshot(pair,timeframeMap[timeframe],scenario);
     const nextDecision=evaluateDecision({
@@ -251,6 +267,35 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
       <section className={panel}><Heading title="Entry Qualification Engine" desc="دلایل و موانع استخراج‌شده از موتور"/><div className="mb-3 flex items-center justify-between"><span className="text-[10px] text-slate-400">وضعیت صلاحیت</span><Tag tone={entry?.status==="ELIGIBLE"?"good":"warn"}>{entry?formatStatus(entry.status):"در انتظار تحلیل"}</Tag></div><div className="space-y-2">{entry?.reasons.map((reason,i)=><div key={i} className="rounded-lg bg-[#091626] p-2 text-[9px] leading-5 text-emerald-200">✓ {reason}</div>)}{entry?.blockers.map((reason,i)=><div key={i} className="rounded-lg bg-amber-400/5 p-2 text-[9px] leading-5 text-amber-200">! {reason}</div>)}</div>{!entry&&<p className="text-[10px] text-slate-500">پس از اجرای تحلیل، دلایل و موانع اینجا نمایش داده می‌شوند.</p>}</section>
     </div>
     <section className={panel}><Heading title="Scenario Analysis" desc="انتخاب سناریوی مصنوعی برای آزمون مسیرهای موتور"/><div className="grid gap-3 md:grid-cols-3">{[{id:"bull" as Scenario,name:"سناریوی صعودی",desc:"کندل‌های صعودی ساختگی",tone:"good" as Tone},{id:"bear" as Scenario,name:"سناریوی نزولی",desc:"کندل‌های نزولی ساختگی",tone:"bad" as Tone},{id:"balanced" as Scenario,name:"سناریوی خنثی",desc:"کندل‌های بدون روند",tone:"warn" as Tone}].map(x=><button key={x.id} onClick={()=>{setScenario(x.id);invalidate()}} className={cx("rounded-xl border p-3 text-right",scenario===x.id?"border-cyan-400/50 bg-cyan-400/5":"border-slate-700 bg-[#091626]")}><div className="flex items-center justify-between"><b className="text-xs">{x.name}</b><Tag tone={x.tone}>{x.id===scenario?"انتخاب‌شده":"سناریو"}</Tag></div><p className="mt-2 text-[9px] text-slate-500">{x.desc}</p></button>)}</div><div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#091626] p-3"><div><div className="text-xs font-bold">خروجی نهایی موتور</div><p className="mt-1 text-[10px] text-slate-400">{analysis?`${analysis.direction} · ${formatStatus(analysis.status)} · ${analysis.score}/100 · executionAllowed=false`:"برای مشاهده خروجی، تحلیل را اجرا کنید."}</p></div><button onClick={send} disabled={!analysis} className="rounded-xl bg-cyan-600 px-4 py-2.5 text-[10px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">ارسال Snapshot و تصمیم به Smart Trading</button></div></section>
+    <section className={panel}>
+      <Heading title="Scenario Replay & Risk Profile Comparison" desc="اجرای یکسان ۱۵ سناریو روی ۵ تایم‌فریم؛ مقایسه دو پیکربندی محدودیت ریسک" right={<Tag tone="warn">SYNTHETIC REPLAY</Tag>}/>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#091626] p-3">
+        <div><b className="text-xs">آزمون ماتریسی MDAI</b><p className="mt-1 text-[9px] text-slate-500">۳ سناریو × ۵ تایم‌فریم · بدون داده بازار زنده یا سفارش واقعی</p></div>
+        <button onClick={runReplay} className="rounded-xl bg-cyan-600 px-4 py-2.5 text-[10px] font-bold text-white">اجرای ۱۵ سناریو</button>
+      </div>
+      {replayError&&<p className="mt-3 text-[10px] text-rose-300">{replayError}</p>}
+      {replay&&<>
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <MetricBox label="سناریوهای اجراشده" value={String(replay.scenariosRun)} note="تمام نتایج مصنوعی"/>
+          <MetricBox label="واجد شرایط · محافظه‌کارانه" value={String(replay.conservative.eligible)} note={`رد ریسک: ${replay.conservative.riskRejected}`} tone="warn"/>
+          <MetricBox label="واجد شرایط · متوازن" value={String(replay.balanced.eligible)} note={`رد ریسک: ${replay.balanced.riskRejected}`} tone="good"/>
+          <MetricBox label="تصمیم‌های WAIT" value={String(replay.balanced.wait)} note="برای هر دو پیکربندی یکسان"/>
+        </div>
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[600px] text-right text-[10px]">
+            <thead className="text-slate-500"><tr className="border-b border-slate-800"><th className="pb-3">سناریو</th><th>تایم‌فریم</th><th>تصمیم پایه</th><th>محافظه‌کارانه</th><th>متوازن</th></tr></thead>
+            <tbody>{replay.rows.map((row,index)=><tr key={index} className="border-b border-slate-800/70">
+              <td className="py-2.5">{row.scenario==="bull"?"صعودی":row.scenario==="bear"?"نزولی":"خنثی"}</td>
+              <td>{row.timeframe}</td>
+              <td>{row.balanced.direction}</td>
+              <td><Tag tone={row.conservative.status==="ELIGIBLE"?"good":row.conservative.status==="INELIGIBLE"?"bad":"warn"}>{row.conservative.status==="ELIGIBLE"?"مجاز":row.conservative.status==="INELIGIBLE"?"رد ریسک":"WAIT"}</Tag></td>
+              <td><Tag tone={row.balanced.status==="ELIGIBLE"?"good":row.balanced.status==="INELIGIBLE"?"bad":"warn"}>{row.balanced.status==="ELIGIBLE"?"مجاز":row.balanced.status==="INELIGIBLE"?"رد ریسک":"WAIT"}</Tag></td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+        <p className="mt-3 text-[9px] leading-5 text-slate-500">{replay.disclaimer}</p>
+      </>}
+    </section>
     <div className="grid gap-5 xl:grid-cols-2"><section className={panel}><Heading title="Analysis Metadata" desc="جزئیات Snapshot ورودی"/><div className="space-y-2 text-[10px] text-slate-400"><p>Source: {snapshot?.source??"—"}</p><p>Samples: {snapshot?.candles.length??0}</p><p>Generated: {snapshot?new Date(snapshot.generatedAt).toLocaleString():"—"}</p><p>Request ID: {analysis?.requestId??"—"}</p><p>Execution permission: {analysis?.executionAllowed===false?"DISABLED":"—"}</p></div></section><section className={panel}><Heading title="Analysis History" desc="سوابق اجرای موتور در این نشست"/><div className="space-y-3">{history.length?history.map((h,i)=><div key={i} className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3 last:border-0"><span className="text-[10px] text-slate-300">{h}</span><Tag tone="info">SYNTHETIC</Tag></div>):<p className="text-[10px] text-slate-500">هنوز تحلیلی اجرا نشده است.</p>}</div></section></div>
     {toast&&<div role="status" className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-cyan-400/30 bg-[#152a40] px-5 py-3 text-center text-[10px] text-cyan-50 shadow-2xl">{toast}</div>}
   </div>;

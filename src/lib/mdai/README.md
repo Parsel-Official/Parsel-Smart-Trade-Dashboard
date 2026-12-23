@@ -86,3 +86,12 @@ The displayed P&L is a deterministic simulation result, not a performance claim 
 - Pending, filled, and cancelled orders are excluded. A closed order without a finite realized P&L is rejected.
 - The equity curve is calculated from the supplied simulated starting capital and realized synthetic P&L.
 - Reports are marked `SYNTHETIC_DEMO_LEDGER`; these metrics describe the simulator ledger only and do not predict or represent live-market performance.
+
+
+## Synthetic scenario replay
+
+- `runScenarioReplay(symbol, now)` runs a deterministic matrix of three synthetic regimes (bull, bear, balanced) across five timeframes.
+- Each scenario is evaluated under conservative and balanced risk profiles using the same synthetic proposal.
+- The report compares decision eligibility, BUY/SELL/WAIT counts, and risk-gate rejections.
+- This is a decision/risk regression harness, not historical backtesting: it does not simulate fills, returns, slippage, or future performance.
+- Every decision remains `SIMULATION_ONLY` with `executionAllowed=false`.
