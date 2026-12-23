@@ -107,3 +107,14 @@ The displayed P&L is a deterministic simulation result, not a performance claim 
 - The classifier is evaluated independently on validation and test partitions and reports accuracy, per-class accuracy, and a confusion matrix.
 - `classifySyntheticSnapshot(snapshot, model)` accepts SYNTHETIC snapshots only. The model is not connected to the decision engine, Smart Trading, or order lifecycle.
 - All outputs are marked synthetic and simulation-only. High fixture accuracy is not evidence of predictive ability on real markets.
+
+## Expanded synthetic ML benchmark and controlled decision gate
+
+- `ml-benchmark.ts` extracts eight synthetic-only features: trend spread, momentum, average range, range expansion, return volatility, up/down balance, relative volume, and close location.
+- Two candidate classifiers are trained on the same TRAIN partition: multiclass Softmax and Nearest Centroid. Feature scaling is fitted on TRAIN only.
+- Validation Macro-F1 (accuracy as tie-breaker) selects the candidate. TEST remains isolated for final reporting and is never used for selection.
+- Evaluation includes per-class precision/recall/F1, confusion matrix, and sample-level classification errors with confidence.
+- `model-registry.ts` stores up to 12 validated synthetic models in browser localStorage, supports activation, and rejects non-synthetic models.
+- `ml-decision-bridge.ts` is advisory-only: it accepts SYNTHETIC snapshots, invokes the existing rules decision first, and can only preserve an aligned eligible result or veto it to WAIT. It cannot independently create BUY/SELL, proposed orders, or execution permission.
+- The dashboard exposes benchmark comparison, test confusion matrix/error examples, browser-local model registry, and an explicit opt-in ML gate.
+- All model output is simulation-only. Synthetic labels are generator labels and do not represent real or future market outcomes.

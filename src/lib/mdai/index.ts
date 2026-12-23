@@ -9,3 +9,6 @@ export * from "./demo-execution";
 export * from "./demo-performance";
 export * from "./scenario-replay";
 export * from "./synthetic-training";
+export * from "./ml-benchmark";
+export * from "./model-registry";
+export * from "./ml-decision-bridge";

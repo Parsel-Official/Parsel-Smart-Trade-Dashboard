@@ -9,7 +9,12 @@ import {
   createSyntheticSnapshot,
   evaluateDecision,
   runScenarioReplay,
-  trainSyntheticMDAIModel,
+  runSyntheticMLBenchmark,
+  registerSyntheticModel,
+  activateSyntheticModel,
+  readModelRegistry,
+  getActiveSyntheticModel,
+  evaluateDecisionWithMLGate,
 } from "../../../lib/mdai";
 import { loadDemoLedger, saveDemoLedger } from "../../../lib/mdai/demo-ledger-storage";
 import type { DemoLedgerState } from "../../../lib/mdai/demo-execution";
@@ -20,7 +25,9 @@ import type {
   RiskPolicy,
   Timeframe,
   ScenarioReplayReport,
-  SyntheticTrainingReport,
+  MLTrainingComparison,
+  MLModel,
+  MLDecisionGateResult,
 } from "../../../lib/mdai";
 
 type Tone = "good" | "warn" | "bad" | "info";
@@ -225,19 +232,39 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
   const [scenario,setScenario]=useState<Scenario>("balanced");
   const [replay,setReplay]=useState<ScenarioReplayReport | null>(null);
   const [replayError,setReplayError]=useState("");
-  const [training,setTraining]=useState<SyntheticTrainingReport | null>(null);
+  const [benchmark,setBenchmark]=useState<MLTrainingComparison | null>(null);
   const [trainingError,setTrainingError]=useState("");
+  const [registry,setRegistry]=useState(()=>typeof window!=="undefined"?readModelRegistry(window.localStorage):{schemaVersion:1 as const,updatedAt:0,activeModelId:null,models:[] as MLModel[]});
+  const [activeModel,setActiveModel]=useState<MLModel | null>(()=>typeof window!=="undefined"?getActiveSyntheticModel(window.localStorage):null);
+  const [mlGateEnabled,setMlGateEnabled]=useState(false);
+  const [mlGateResult,setMlGateResult]=useState<MLDecisionGateResult | null>(null);
   const runTraining=()=>{
     try {
-      const report=trainSyntheticMDAIModel(Date.now(),100);
-      setTraining(report);
+      const report=runSyntheticMLBenchmark(Date.now(),100);
+      setBenchmark(report);
       setTrainingError("");
-      notify(`مدل آزمایشی با ${report.datasetSize} نمونه مصنوعی آموزش و ارزیابی شد.`);
+      let nextRegistry=registry;
+      report.evaluations.forEach((evaluation)=>{nextRegistry=registerSyntheticModel(window.localStorage,evaluation.model)});
+      nextRegistry=activateSyntheticModel(window.localStorage,report.selectedModelId);
+      setRegistry(nextRegistry);
+      const selected=nextRegistry.models.find((model)=>model.id===report.selectedModelId)??null;
+      setActiveModel(selected);
+      setMlGateEnabled(false);
+      setMlGateResult(null);
+      notify(`۲ مدل با ${report.datasetSize} نمونه مصنوعی مقایسه شدند؛ مدل منتخب در Registry ثبت شد.`);
     } catch(error) {
-      setTraining(null);
-      setTrainingError(error instanceof Error?error.message:"Synthetic training failed.");
-      notify("آموزش آزمایشی ناموفق بود.");
+      setTrainingError(error instanceof Error?error.message:"Synthetic ML benchmark failed.");
+      notify("آموزش و مقایسه مدل‌ها ناموفق بود.");
     }
+  };
+  const selectRegisteredModel=(modelId:string)=>{
+    try {
+      const next=activateSyntheticModel(window.localStorage,modelId);
+      setRegistry(next);
+      setActiveModel(next.models.find((model)=>model.id===modelId)??null);
+      setMlGateResult(null);
+      notify("نسخه مدل فعال تغییر کرد؛ برای اعمال آن تحلیل را دوباره اجرا کنید.");
+    } catch(error) { notify(error instanceof Error?error.message:"Model activation failed."); }
   };
   const notify=(s:string)=>{setToast(s);window.setTimeout(()=>setToast(""),2800)};
   const runReplay=()=>{
@@ -254,15 +281,24 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
   };
   const runAnalysis=()=>{
     const nextSnapshot=createSyntheticSnapshot(pair,timeframeMap[timeframe],scenario);
-    const nextDecision=evaluateDecision({
+    const request={
       snapshot:nextSnapshot,
       riskPolicy:{capitalUsd:10000,maxRiskPct:1,maxConcurrentOrders:3,activeOrderCount:0},
       requestId:`market-${Date.now()}`,
-    });
+    };
+    let nextDecision:AnalysisResult;
+    if(mlGateEnabled&&activeModel){
+      const gated=evaluateDecisionWithMLGate(request,activeModel,0.55);
+      setMlGateResult(gated);
+      nextDecision=gated.decision;
+    } else {
+      setMlGateResult(null);
+      nextDecision=evaluateDecision(request);
+    }
     setSnapshot(nextSnapshot);
     setAnalysis(nextDecision);
     setHistory(v=>[`${pair} · ${timeframe} · ${nextDecision.direction} · ${new Date().toLocaleTimeString("fa-IR",{hour:"2-digit",minute:"2-digit"})}`,...v].slice(0,8));
-    notify("تحلیل با اجرای واقعی هسته MDAI روی ۸۰ کندل کاملاً مصنوعی انجام شد.");
+    notify(mlGateEnabled&&activeModel?"تحلیل شبیه‌سازی با فیلتر ML و قواعد اصلی MDAI انجام شد.":"تحلیل MDAI روی ۸۰ کندل مصنوعی انجام شد.");
   };
   const send=()=>{
     if(!analysis||!snapshot)return notify("ابتدا تحلیل را اجرا کنید.");
@@ -288,25 +324,41 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
     </div>
     <section className={panel}><Heading title="Scenario Analysis" desc="انتخاب سناریوی مصنوعی برای آزمون مسیرهای موتور"/><div className="grid gap-3 md:grid-cols-3">{[{id:"bull" as Scenario,name:"سناریوی صعودی",desc:"کندل‌های صعودی ساختگی",tone:"good" as Tone},{id:"bear" as Scenario,name:"سناریوی نزولی",desc:"کندل‌های نزولی ساختگی",tone:"bad" as Tone},{id:"balanced" as Scenario,name:"سناریوی خنثی",desc:"کندل‌های بدون روند",tone:"warn" as Tone}].map(x=><button key={x.id} onClick={()=>{setScenario(x.id);invalidate()}} className={cx("rounded-xl border p-3 text-right",scenario===x.id?"border-cyan-400/50 bg-cyan-400/5":"border-slate-700 bg-[#091626]")}><div className="flex items-center justify-between"><b className="text-xs">{x.name}</b><Tag tone={x.tone}>{x.id===scenario?"انتخاب‌شده":"سناریو"}</Tag></div><p className="mt-2 text-[9px] text-slate-500">{x.desc}</p></button>)}</div><div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#091626] p-3"><div><div className="text-xs font-bold">خروجی نهایی موتور</div><p className="mt-1 text-[10px] text-slate-400">{analysis?`${analysis.direction} · ${formatStatus(analysis.status)} · ${analysis.score}/100 · executionAllowed=false`:"برای مشاهده خروجی، تحلیل را اجرا کنید."}</p></div><button onClick={send} disabled={!analysis} className="rounded-xl bg-cyan-600 px-4 py-2.5 text-[10px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">ارسال Snapshot و تصمیم به Smart Trading</button></div></section>
     <section className={panel}>
-      <Heading title="MDAI · Synthetic ML Training Lab" desc="آموزش طبقه‌بند آزمایشی با داده‌های ساختگی؛ مستقل از موتور تصمیم و Smart Trading" right={<Tag tone="warn">SYNTHETIC ML ONLY</Tag>}/>
+      <Heading title="MDAI · ML Benchmark & Model Registry" desc="۸ ویژگی مهندسی‌شده · مقایسه دو الگوریتم · گزارش خطا · نسخه‌بندی مدل‌ها" right={<Tag tone="warn">SYNTHETIC ML ONLY</Tag>}/>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#091626] p-3">
-        <div><b className="text-xs">آموزش و ارزیابی مدل طبقه‌بندی</b><p className="mt-1 text-[9px] text-slate-500">۳ کلاس · ۳ ویژگی · تفکیک مستقل Train / Validation / Test</p></div>
-        <button onClick={runTraining} className="rounded-xl bg-cyan-600 px-4 py-2.5 text-[10px] font-bold text-white">اجرای آموزش آزمایشی</button>
+        <div><b className="text-xs">آموزش و مقایسه مدل‌ها</b><p className="mt-1 text-[9px] text-slate-500">Softmax Classifier در برابر Nearest Centroid · ۳۰۰ نمونه مصنوعی</p></div>
+        <button onClick={runTraining} className="rounded-xl bg-cyan-600 px-4 py-2.5 text-[10px] font-bold text-white">اجرای Benchmark و ثبت نسخه‌ها</button>
       </div>
       {trainingError&&<p className="mt-3 text-[10px] text-rose-300">{trainingError}</p>}
-      {training&&<>
+      {benchmark&&<>
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <MetricBox label="کل نمونه‌ها" value={String(training.datasetSize)} note="همگی Synthetic"/>
-          <MetricBox label="Train" value={String(training.splitCounts.TRAIN)} note="برای یادگیری وزن‌ها"/>
-          <MetricBox label="Validation" value={String(training.splitCounts.VALIDATION)} note={`دقت ${(training.metrics.validation.accuracy*100).toFixed(1)}٪`} tone="warn"/>
-          <MetricBox label="Test مستقل" value={String(training.splitCounts.TEST)} note={`دقت ${(training.metrics.test.accuracy*100).toFixed(1)}٪`} tone="good"/>
+          <MetricBox label="کل نمونه‌ها" value={String(benchmark.datasetSize)} note="فقط Synthetic"/>
+          <MetricBox label="Train" value={String(benchmark.splitCounts.TRAIN)} note="یادگیری پارامترها"/>
+          <MetricBox label="Validation" value={String(benchmark.splitCounts.VALIDATION)} note="انتخاب مدل بر اساس Macro-F1"/>
+          <MetricBox label="Test مستقل" value={String(benchmark.splitCounts.TEST)} note="ارزیابی نهایی"/>
         </div>
-        <div className="mt-3 rounded-xl border border-slate-700 bg-[#091626] p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-[10px]">ارزیابی Test · خارج از داده آموزش</b><Tag tone="warn">NOT REAL-MARKET ACCURACY</Tag></div>
-          <div className="mt-3 grid grid-cols-3 gap-2">{(["BEARISH","NEUTRAL","BULLISH"] as const).map(label=><div key={label} className="rounded-lg bg-slate-800/70 p-2"><div className="text-[9px] text-slate-500">{label}</div><b className="mt-1 block text-xs">{(training.metrics.test.byClass[label].accuracy*100).toFixed(1)}٪</b><span className="text-[8px] text-slate-500">{training.metrics.test.byClass[label].correct}/{training.metrics.test.byClass[label].total} درست</span></div>)}</div>
+        <div className="mt-3 overflow-x-auto rounded-xl border border-slate-700">
+          <table className="w-full min-w-[620px] text-right text-[10px]">
+            <thead className="bg-[#091626] text-slate-500"><tr><th className="p-3">مدل</th><th>Validation Macro-F1</th><th>Test Accuracy</th><th>Test Macro-F1</th><th>خطاها</th><th>وضعیت</th></tr></thead>
+            <tbody>{benchmark.evaluations.map((item)=><tr key={item.model.id} className="border-t border-slate-800"><td className="p-3 font-semibold">{item.model.algorithm}</td><td>{(item.validation.macroF1*100).toFixed(1)}٪</td><td>{(item.test.accuracy*100).toFixed(1)}٪</td><td>{(item.test.macroF1*100).toFixed(1)}٪</td><td>{item.test.errors.length}</td><td>{item.model.id===benchmark.selectedModelId?<Tag tone="good">منتخب</Tag>:<Tag>مقایسه‌ای</Tag>}</td></tr>)}</tbody>
+          </table>
         </div>
-        <p className="mt-3 text-[9px] leading-5 text-slate-500">{training.limitations.join(" ")}</p>
+        <div className="mt-4 rounded-xl border border-slate-700 bg-[#091626] p-3">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><b className="text-[10px]">Confusion Matrix · مدل منتخب · Test</b><Tag tone="warn">NOT REAL-MARKET ACCURACY</Tag></div>
+          {(() => { const selected=benchmark.evaluations.find((item)=>item.model.id===benchmark.selectedModelId); return selected&&<><div className="overflow-x-auto"><table className="w-full min-w-[420px] text-center text-[10px]"><thead><tr><th className="p-2 text-slate-500">Actual \ Predicted</th>{(["BEARISH","NEUTRAL","BULLISH"] as const).map(label=><th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{(["BEARISH","NEUTRAL","BULLISH"] as const).map(actual=><tr key={actual} className="border-t border-slate-800"><th className="p-2 text-right">{actual}</th>{(["BEARISH","NEUTRAL","BULLISH"] as const).map(predicted=><td key={predicted} className={cx("p-2 font-semibold",actual===predicted?"text-emerald-300":"text-amber-300")}>{selected.test.confusion.actual[actual][predicted]}</td>)}</tr>)}</tbody></table></div><div className="mt-3 text-[9px] text-slate-500">سطرها = کلاس واقعی؛ ستون‌ها = کلاس پیش‌بینی‌شده. خانه‌های خارج قطر اصلی خطای طبقه‌بندی هستند.</div><div className="mt-3 space-y-2">{selected.test.errors.slice(0,8).map((error)=><div key={error.sampleId} className="flex flex-wrap justify-between gap-2 rounded-lg bg-slate-800/60 p-2 text-[9px]"><span>{error.sampleId}</span><span className="text-amber-300">{error.actual} → {error.predicted}</span><span className="text-slate-500">confidence {(error.confidence*100).toFixed(1)}٪</span></div>)}{selected.test.errors.length===0&&<p className="text-[9px] text-emerald-300">در این مجموعه آزمایشی خطای طبقه‌بندی ثبت نشد.</p>}</div></>; })()}
+        </div>
       </>}
+      <div className="mt-4 rounded-xl border border-slate-700 bg-[#091626] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-[10px]">Model Registry · نسخه‌های ذخیره‌شده در این مرورگر</b><Tag tone="info">{registry.models.length} models</Tag></div>
+        <div className="mt-3 space-y-2">{registry.models.length?registry.models.slice().reverse().map((model)=><div key={model.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-800/60 p-2"><div><b className="text-[10px]">{model.algorithm} · v{model.version}</b><p className="mt-1 text-[8px] text-slate-500">{new Date(model.trainedAt).toLocaleString()} · {model.id}</p></div>{registry.activeModelId===model.id?<Tag tone="good">Active</Tag>:<button onClick={()=>selectRegisteredModel(model.id)} className="rounded border border-cyan-500/30 px-2 py-1 text-[9px] text-cyan-200">Activate</button>}</div>):<p className="text-[9px] text-slate-500">هنوز مدلی ثبت نشده است. Benchmark را اجرا کنید.</p>}</div>
+      </div>
+      <div className="mt-4 rounded-xl border border-slate-700 bg-[#091626] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><b className="text-[10px]">Controlled MDAI Decision Gate</b><p className="mt-1 text-[9px] text-slate-500">مدل ML فقط می‌تواند تصمیم قواعد را تأیید کند یا به WAIT تبدیل کند؛ هرگز BUY/SELL مستقل تولید نمی‌کند.</p></div><button disabled={!activeModel} onClick={()=>{setMlGateEnabled(value=>!value);setMlGateResult(null);}} className="rounded-xl border border-cyan-500/30 px-3 py-2 text-[9px] text-cyan-200 disabled:opacity-40">{mlGateEnabled?"غیرفعال‌کردن فیلتر ML":"فعال‌کردن فیلتر ML"}</button></div>
+        <div className="mt-2 flex flex-wrap gap-2"><Tag tone={activeModel?"good":"warn"}>{activeModel?activeModel.algorithm+" ACTIVE":"NO ACTIVE MODEL"}</Tag><Tag tone="warn">SIMULATION ONLY</Tag><Tag>executionAllowed=false</Tag></div>
+        {mlGateResult&&<div className="mt-3 grid grid-cols-2 gap-2 text-[9px]"><div className="rounded-lg bg-slate-800/60 p-2">ML label: <b>{mlGateResult.modelPrediction.label}</b></div><div className="rounded-lg bg-slate-800/60 p-2">Confidence: <b>{(mlGateResult.modelPrediction.confidence*100).toFixed(1)}٪</b></div><div className="rounded-lg bg-slate-800/60 p-2">Gate: <b>{mlGateResult.gate}</b></div><div className="rounded-lg bg-slate-800/60 p-2">Final decision: <b>{mlGateResult.decision.direction}</b></div></div>}
+        <p className="mt-2 text-[8px] leading-5 text-slate-500">برای اعمال مدل فعال، ابتدا فیلتر ML را فعال کنید و سپس «اجرای تحلیل MDAI» را بزنید. این گیت در داده غیرمصنوعی بسته است و هیچ سفارش واقعی یا آزمایشی ایجاد نمی‌کند.</p>
+      </div>
+      <p className="mt-3 text-[9px] leading-5 text-slate-500">Feature set: {benchmark?.featureNames.join(" · ")??"trend spread · momentum · range · range expansion · return volatility · up/down balance · volume ratio · close location"}. {benchmark?.limitations.join(" ")??"All models and labels are synthetic; no real-market predictive validity is implied."}</p>
     </section>
     <section className={panel}>
       <Heading title="Scenario Replay & Risk Profile Comparison" desc="آزمون ۹ نوع وضعیت مصنوعی روی ۵ تایم‌فریم؛ مقایسه کیفیت داده، تصمیم موتور و دو پروفایل ریسک" right={<Tag tone="warn">SYNTHETIC REPLAY</Tag>}/>
