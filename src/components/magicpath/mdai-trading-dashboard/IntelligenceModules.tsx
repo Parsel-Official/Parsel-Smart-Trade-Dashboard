@@ -1,8 +1,12 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 
 type Opportunity = { pair: string; direction: "BUY" | "SELL" | "WAIT"; score: number; timeframe: string; rationale: string; createdAt: string };
 type Tone = "good" | "warn" | "bad" | "info";
 const cx = (...v: string[]) => v.filter(Boolean).join(" ");
+function readSaved<T>(key: string, fallback: T): T {
+  try { const raw = window.localStorage.getItem(`avenor:${key}`); return raw ? JSON.parse(raw) as T : fallback; }
+  catch { return fallback; }
+}
 const panel = "rounded-2xl border border-slate-700/70 bg-[#101d30]/90 p-4 shadow-[0_14px_40px_rgba(0,0,0,.14)] sm:p-5";
 const field = "w-full rounded-xl border border-slate-700 bg-[#091626] px-3 py-2.5 text-xs text-slate-100 outline-none focus:border-cyan-400";
 function Tag({ children, tone = "info" }: { children: React.ReactNode; tone?: Tone }) {
@@ -21,19 +25,25 @@ export function SmartTrading({ opportunity }: { opportunity: Opportunity | null 
   const [mode,setMode] = useState("نیمه‌خودکار");
   const [enabled,setEnabled] = useState(false);
   const [halted,setHalted] = useState(false);
-  const [capital,setCapital] = useState("10000");
-  const [risk,setRisk] = useState("1");
-  const [maxTrades,setMaxTrades] = useState("3");
-  const [pair,setPair] = useState("BTC/USD");
-  const [orderSide,setOrderSide] = useState("BUY");
+  const [capital,setCapital] = useState(() => readSaved("smart-capital", "10000"));
+  const [risk,setRisk] = useState(() => readSaved("smart-risk", "1"));
+  const [maxTrades,setMaxTrades] = useState(() => readSaved("smart-max-trades", "3"));
+  const [pair,setPair] = useState(() => readSaved("smart-pair", "BTC/USD"));
+  const [orderSide,setOrderSide] = useState(() => readSaved("smart-order-side", "BUY"));
   const [toast,setToast] = useState("");
-  const [orders,setOrders] = useState<{id:number;pair:string;side:string;status:string;size:string;time:string}[]>([
+  const [orders,setOrders] = useState<{id:number;pair:string;side:string;status:string;size:string;time:string}[]>(() => readSaved("smart-orders", [
     {id:2401,pair:"EUR/USD",side:"BUY",status:"بسته‌شده · دمو",size:"0.10",time:"09:12"},
     {id:2402,pair:"BTC/USD",side:"SELL",status:"در انتظار بررسی",size:"0.02",time:"09:34"}
-  ]);
+  ]));
   const [logs,setLogs] = useState(["MDAI sandbox initialized · 09:00","Risk guard loaded · 09:01","No broker connection detected · safe mode"]);
   const notify = (s:string) => { setToast(s); window.setTimeout(()=>setToast(""),2800); };
   const active = enabled && !halted;
+  useEffect(() => { window.localStorage.setItem("avenor:smart-capital", JSON.stringify(capital)); }, [capital]);
+  useEffect(() => { window.localStorage.setItem("avenor:smart-risk", JSON.stringify(risk)); }, [risk]);
+  useEffect(() => { window.localStorage.setItem("avenor:smart-max-trades", JSON.stringify(maxTrades)); }, [maxTrades]);
+  useEffect(() => { window.localStorage.setItem("avenor:smart-pair", JSON.stringify(pair)); }, [pair]);
+  useEffect(() => { window.localStorage.setItem("avenor:smart-order-side", JSON.stringify(orderSide)); }, [orderSide]);
+  useEffect(() => { window.localStorage.setItem("avenor:smart-orders", JSON.stringify(orders)); }, [orders]);
   const canRun = Number(capital)>0 && Number(risk)>0 && Number(risk)<=2 && Number(maxTrades)>=1 && Number(maxTrades)<=10;
   const launch = () => {
     if (halted) return notify("توقف اضطراری فعال است؛ ابتدا آن را بازنشانی کنید.");

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { MarketIntelligence, SmartTrading } from "./IntelligenceModules";
 type Opportunity = { pair: string; direction: "BUY" | "SELL" | "WAIT"; score: number; timeframe: string; rationale: string; createdAt: string };
 type Page = "overview" | "training" | "demo" | "smart" | "intelligence";
@@ -130,7 +130,14 @@ export const MDAITradingDashboard = () => {
   const [running, setRunning] = useState(false);
   const [toast, setToast] = useState("");
   const [assessment, setAssessment] = useState(false);
-  const [opportunity, setOpportunity] = useState<Opportunity | null>(null);
+  const [opportunity, setOpportunity] = useState<Opportunity | null>(() => {
+    try { const raw = window.localStorage.getItem("avenor:latest-opportunity"); return raw ? JSON.parse(raw) as Opportunity : null; }
+    catch { return null; }
+  });
+  useEffect(() => {
+    if (opportunity) window.localStorage.setItem("avenor:latest-opportunity", JSON.stringify(opportunity));
+    else window.localStorage.removeItem("avenor:latest-opportunity");
+  }, [opportunity]);
   const notify = (m: string) => {
     setToast(m);
     window.setTimeout(() => setToast(""), 3000);
