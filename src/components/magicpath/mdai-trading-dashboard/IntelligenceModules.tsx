@@ -25,6 +25,7 @@ export function SmartTrading({ opportunity }: { opportunity: Opportunity | null 
   const [risk,setRisk] = useState("1");
   const [maxTrades,setMaxTrades] = useState("3");
   const [pair,setPair] = useState("BTC/USD");
+  const [orderSide,setOrderSide] = useState("BUY");
   const [toast,setToast] = useState("");
   const [orders,setOrders] = useState<{id:number;pair:string;side:string;status:string;size:string;time:string}[]>([
     {id:2401,pair:"EUR/USD",side:"BUY",status:"بسته‌شده · دمو",size:"0.10",time:"09:12"},
@@ -43,13 +44,18 @@ export function SmartTrading({ opportunity }: { opportunity: Opportunity | null 
   };
   const placeDemo = () => {
     if (!active) return notify("برای ثبت سفارش آزمایشی، ابتدا شبیه‌سازی را فعال کنید.");
-    setOrders(v=>[{id:Date.now(),pair,side:"BUY",status:"ثبت آزمایشی",size:"0.01",time:new Date().toLocaleTimeString("fa-IR",{hour:"2-digit",minute:"2-digit"})},...v].slice(0,8));
-    setLogs(v=>[`Sandbox order created: BUY ${pair}`,...v].slice(0,8));
+    if (!canRun) return notify("تنظیمات ریسک یا سرمایه معتبر نیست.");
+    if (orderSide === "WAIT") return notify("خروجی WAIT است؛ طبق قانون عدم معامله، سفارشی ثبت نمی‌شود.");
+    const activeOrders = orders.filter(o => !o.status.includes("بسته‌شده")).length;
+    if (activeOrders >= Number(maxTrades)) return notify("سقف معاملات هم‌زمان پر شده است.");
+    setOrders(v=>[{id:Date.now(),pair,side:orderSide,status:"ثبت آزمایشی",size:"0.01",time:new Date().toLocaleTimeString("fa-IR",{hour:"2-digit",minute:"2-digit"})},...v].slice(0,8));
+    setLogs(v=>[`Sandbox order created: ${orderSide} ${pair}`,...v].slice(0,8));
     notify("سفارش فرضی در دفتر سفارش ثبت شد.");
   };
   const acceptOpportunity = () => {
     if (!opportunity) return;
     setPair(opportunity.pair.replace(" ",""));
+    setOrderSide(opportunity.direction);
     setLogs(v=>[`Opportunity imported: ${opportunity.pair} / ${opportunity.direction}`,...v].slice(0,8));
     notify("فرصت تحلیل به محیط دمو منتقل شد؛ اجرای آن همچنان دستی است.");
   };
@@ -80,7 +86,7 @@ export function SmartTrading({ opportunity }: { opportunity: Opportunity | null 
       {opportunity?<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan-400/20 bg-cyan-400/5 p-3"><div><div className="text-xs font-bold">{opportunity.pair} · {opportunity.direction}</div><p className="mt-1 text-[10px] text-slate-400">{opportunity.rationale}</p><p className="mt-1 text-[9px] text-slate-500">امتیاز کیفیت نمایشی: {opportunity.score}/100 · تایم‌فریم: {opportunity.timeframe}</p></div><button onClick={acceptOpportunity} className="rounded-xl border border-cyan-400/30 px-4 py-2.5 text-[10px] text-cyan-200">انتقال به تنظیم سفارش</button></div>:<p className="rounded-xl border border-dashed border-slate-700 p-5 text-center text-[10px] text-slate-500">هنوز فرصتی از Market Intelligence دریافت نشده است.</p>}
     </section>
     <div className="grid gap-5 xl:grid-cols-[1.2fr_1fr]">
-      <section className={panel}><Heading title="Order Management" desc="دفتر سفارش‌های محلی و فرضی"/><div className="flex flex-wrap items-end gap-2"><Field label="دارایی"><select className={field} value={pair} onChange={e=>setPair(e.target.value)}>{["BTC/USD","ETH/USD","EUR/USD","GBP/USD","XAU/USD"].map(x=><option key={x}>{x}</option>)}</select></Field><button onClick={placeDemo} className="rounded-xl bg-cyan-600 px-4 py-2.5 text-[10px] font-bold">＋ ثبت سفارش فرضی BUY</button></div><div className="mt-4 overflow-x-auto"><table className="w-full min-w-[480px] text-right text-[10px]"><thead className="text-slate-500"><tr className="border-b border-slate-800"><th className="pb-3">شناسه</th><th>دارایی</th><th>سمت</th><th>حجم</th><th>وضعیت</th></tr></thead><tbody>{orders.map(o=><tr key={o.id} className="border-b border-slate-800/70"><td className="py-3 font-mono text-slate-500">#{String(o.id).slice(-4)}</td><td>{o.pair}</td><td className={o.side==="BUY"?"text-emerald-300":"text-rose-300"}>{o.side}</td><td>{o.size}</td><td><Tag tone={o.status.includes("بسته")?"info":"warn"}>{o.status}</Tag></td></tr>)}</tbody></table></div></section>
+      <section className={panel}><Heading title="Order Management" desc="دفتر سفارش‌های محلی و فرضی"/><div className="flex flex-wrap items-end gap-2"><Field label="دارایی"><select className={field} value={pair} onChange={e=>setPair(e.target.value)}>{["BTC/USD","ETH/USD","SOL/USD","EUR/USD","GBP/USD","XAU/USD"].map(x=><option key={x}>{x}</option>)}</select></Field><Field label="جهت سفارش"><select className={field} value={orderSide} onChange={e=>setOrderSide(e.target.value)}><option value="BUY">BUY</option><option value="SELL">SELL</option><option value="WAIT">WAIT / عدم معامله</option></select></Field><button onClick={placeDemo} disabled={orderSide==="WAIT"} className="rounded-xl bg-cyan-600 px-4 py-2.5 text-[10px] font-bold disabled:cursor-not-allowed disabled:opacity-40">＋ ثبت سفارش فرضی {orderSide}</button></div><div className="mt-4 overflow-x-auto"><table className="w-full min-w-[480px] text-right text-[10px]"><thead className="text-slate-500"><tr className="border-b border-slate-800"><th className="pb-3">شناسه</th><th>دارایی</th><th>سمت</th><th>حجم</th><th>وضعیت</th></tr></thead><tbody>{orders.map(o=><tr key={o.id} className="border-b border-slate-800/70"><td className="py-3 font-mono text-slate-500">#{String(o.id).slice(-4)}</td><td>{o.pair}</td><td className={o.side==="BUY"?"text-emerald-300":"text-rose-300"}>{o.side}</td><td>{o.size}</td><td><Tag tone={o.status.includes("بسته")?"info":"warn"}>{o.status}</Tag></td></tr>)}</tbody></table></div></section>
       <section className={panel}><Heading title="MDAI Decision Log" desc="ردپای رویدادهای این نشست آزمایشی"/><div className="space-y-3">{logs.map((l,i)=><div key={i} className="flex gap-3 border-b border-slate-800 pb-3 last:border-0"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-cyan-400"/><span className="text-[10px] leading-5 text-slate-400">{l}</span></div>)}</div></section>
     </div>
     {toast&&<div role="status" className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-cyan-400/30 bg-[#152a40] px-5 py-3 text-center text-[10px] text-cyan-50 shadow-2xl">{toast}</div>}
