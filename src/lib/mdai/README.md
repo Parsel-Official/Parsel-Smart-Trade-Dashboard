@@ -144,3 +144,25 @@ The displayed P&L is a deterministic simulation result, not a performance claim 
 - Models can be removed; removing the active model selects the newest remaining registered model or clears the active pointer.
 - JSON export bundles carry a format identifier and schema version. Import validates the entire bundle before writing, enforces a 2 MB payload limit and the 12-model cap, and supports merge or replace.
 - Import/export is a local portability feature for synthetic simulation models only. It does not create model provenance, certify model quality, or permit live-market inference or execution.
+## Decision Observability (Synthetic-only)
+
+The Decision Observability layer records an explainable trace for each Market Intelligence analysis:
+- Snapshot content fingerprint, symbol, timeframe, sample count, and local execution duration.
+- Separate base-engine and final decisions, including the optional advisory ML gate.
+- Ordered data-quality, market-analysis, entry-qualification, ML-advisory, and final-decision stages.
+- Model identity/version metadata without copying model weights into each trace.
+- Bounded browser-local history (100 traces), strict simulation-only validation, and JSON export.
+- Health counters for decision outcomes, data warnings, blockers, ML-assisted traces, and average local runtime.
+- Trace-to-trace comparison, including same-input detection, changed reason codes, and model identity.
+
+The registered-model comparison action evaluates every registered synthetic model against the exact same currently selected synthetic snapshot. It records one trace per model and never creates demo orders. The fingerprint is a deterministic dual-lane 64-bit content identifier for comparison, not a cryptographic integrity signature.
+
+These observability counters describe software behavior and trace completeness only. They are not a measure of profitability, real-market predictive validity, or investment suitability. Real execution remains disabled (executionAllowed=false).
+
+## Decision Trace Integrity and Atomic Comparison
+
+- Trace fingerprints now use a deterministic 64-bit, non-cryptographic content identifier; they are comparison keys, not tamper-proof signatures.
+- Trace validation checks nested decision fields, source/mode/execution invariants, stage order, ML metadata ranges, and snapshot/decision identity before accepting persisted records.
+- Multi-model comparison validates every generated trace before writing the batch once, preventing partially persisted comparison runs when a trace fails validation.
+- A comparison report lists every registered model's synthetic prediction, confidence, advisory gate, final decision, and local evaluation duration on the same snapshot.
+- The trace store remains browser-local and bounded to 100 entries. All outputs remain SYNTHETIC / SIMULATION_ONLY and executionAllowed=false.

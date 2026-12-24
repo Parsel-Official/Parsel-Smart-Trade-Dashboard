@@ -5,6 +5,7 @@ export * from "./risk-engine";
 export * from "./decision-engine";
 export * from "./demo-fixtures";
 export * from "./decision-log";
+export * from "./decision-observability";
 export * from "./demo-execution";
 export * from "./demo-performance";
 export * from "./scenario-replay";

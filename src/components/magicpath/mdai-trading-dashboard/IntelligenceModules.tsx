@@ -20,6 +20,13 @@ import {
   evaluateDecisionWithMLGate,
   runSyntheticModelValidation,
   runSyntheticWalkForwardValidation,
+  createDecisionTrace,
+  appendDecisionTrace,
+  appendDecisionTraces,
+  getLatestModelComparisonTraces,
+  readDecisionTraces,
+  summarizeDecisionHealth,
+  compareDecisionTraces,
 } from "../../../lib/mdai";
 import { loadDemoLedger, saveDemoLedger } from "../../../lib/mdai/demo-ledger-storage";
 import type { DemoLedgerState } from "../../../lib/mdai/demo-execution";
@@ -35,6 +42,7 @@ import type {
   MLDecisionGateResult,
   SyntheticModelValidationReport,
   SyntheticWalkForwardReport,
+  DecisionTrace,
 } from "../../../lib/mdai";
 
 type Tone = "good" | "warn" | "bad" | "info";
@@ -250,6 +258,17 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
   const registryFileInput=useRef<HTMLInputElement>(null);
   const [mlGateEnabled,setMlGateEnabled]=useState(false);
   const [mlGateResult,setMlGateResult]=useState<MLDecisionGateResult | null>(null);
+  const [decisionTraces,setDecisionTraces]=useState<DecisionTrace[]>(()=>typeof window!=="undefined"?readDecisionTraces(window.localStorage):[]);
+  const [selectedTraceId,setSelectedTraceId]=useState<string | null>(null);
+  const [comparisonBatch,setComparisonBatch]=useState<DecisionTrace[]>(()=>typeof window!=="undefined"?getLatestModelComparisonTraces(readDecisionTraces(window.localStorage)):[]);
+  const decisionHealth=useMemo(()=>summarizeDecisionHealth(decisionTraces),[decisionTraces]);
+  const selectedTrace=useMemo(()=>decisionTraces.find(trace=>trace.traceId===selectedTraceId)??decisionTraces.at(-1)??null,[decisionTraces,selectedTraceId]);
+  const traceComparison=useMemo(()=>{
+    if(decisionTraces.length<2)return null;
+    const latest=decisionTraces.at(-1)!;
+    const reference=selectedTrace&&selectedTrace.traceId!==latest.traceId?selectedTrace:decisionTraces.at(-2)!;
+    return compareDecisionTraces(reference,latest);
+  },[decisionTraces,selectedTrace]);
   const runTraining=()=>{
     try {
       const report=runSyntheticMLBenchmark(Date.now(),100);
@@ -354,25 +373,67 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
     }
   };
   const runAnalysis=()=>{
-    const nextSnapshot=createSyntheticSnapshot(pair,timeframeMap[timeframe],scenario);
+    const startedAt=performance.now();
+    const createdAt=Date.now();
+    const nextSnapshot=createSyntheticSnapshot(pair,timeframeMap[timeframe],scenario,createdAt);
     const request={
       snapshot:nextSnapshot,
       riskPolicy:{capitalUsd:10000,maxRiskPct:1,maxConcurrentOrders:3,activeOrderCount:0},
-      requestId:`market-${Date.now()}`,
+      requestId:`market-${createdAt.toString(36)}`,
+      now:createdAt,
     };
+    const baseDecision=evaluateDecision(request);
     let nextDecision:AnalysisResult;
+    let nextGate:MLDecisionGateResult | null=null;
     if(mlGateEnabled&&activeModel){
-      const gated=evaluateDecisionWithMLGate(request,activeModel,0.55);
-      setMlGateResult(gated);
-      nextDecision=gated.decision;
+      nextGate=evaluateDecisionWithMLGate(request,activeModel,0.55);
+      setMlGateResult(nextGate);
+      nextDecision=nextGate.decision;
     } else {
       setMlGateResult(null);
-      nextDecision=evaluateDecision(request);
+      nextDecision=baseDecision;
     }
     setSnapshot(nextSnapshot);
     setAnalysis(nextDecision);
+    try {
+      const trace=createDecisionTrace({
+        snapshot:nextSnapshot,decision:nextDecision,baseDecision,
+        mlGate:nextGate,model:nextGate&&activeModel?activeModel:null,
+        durationMs:performance.now()-startedAt,createdAt,
+      });
+      const nextTraces=appendDecisionTrace(window.localStorage,trace);
+      setDecisionTraces(nextTraces);
+      setSelectedTraceId(trace.traceId);
+    } catch(error) {
+      notify(error instanceof Error?`تحلیل انجام شد اما ثبت Trace ناموفق بود: ${error.message}`:"تحلیل انجام شد اما ثبت Trace ناموفق بود.");
+    }
     setHistory(v=>[`${pair} · ${timeframe} · ${nextDecision.direction} · ${new Date().toLocaleTimeString("fa-IR",{hour:"2-digit",minute:"2-digit"})}`,...v].slice(0,8));
-    notify(mlGateEnabled&&activeModel?"تحلیل شبیه‌سازی با فیلتر ML و قواعد اصلی MDAI انجام شد.":"تحلیل MDAI روی ۸۰ کندل مصنوعی انجام شد.");
+    notify(mlGateEnabled&&activeModel?"تحلیل و ثبت زنجیره تصمیم مصنوعی با فیلتر ML انجام شد.":"تحلیل و ثبت زنجیره تصمیم MDAI روی ۸۰ کندل مصنوعی انجام شد.");
+  };
+  const runVersionComparison=()=>{
+    if(!snapshot||snapshot.source!=="SYNTHETIC")return notify("ابتدا یک Snapshot مصنوعی تولید کنید.");
+    if(registry.models.length<2)return notify("برای مقایسه، حداقل دو نسخه مدل در Registry لازم است.");
+    try {
+      const createdAt=Date.now();
+      const riskPolicy={capitalUsd:10000,maxRiskPct:1,maxConcurrentOrders:3,activeOrderCount:0};
+      const baseDecision=evaluateDecision({snapshot,riskPolicy,requestId:"compare-base-"+createdAt.toString(36),now:createdAt});
+      const comparisonTraces:DecisionTrace[]=registry.models.map((model,index)=>{
+        const modelStarted=performance.now();
+        const request={snapshot,riskPolicy,requestId:"model-compare-"+createdAt.toString(36)+"-"+index,now:createdAt};
+        const gated=evaluateDecisionWithMLGate(request,model,0.55);
+        return createDecisionTrace({
+          snapshot,decision:gated.decision,baseDecision,mlGate:gated,model,
+          durationMs:performance.now()-modelStarted,createdAt:createdAt+index,
+        });
+      });
+      const nextTraces=appendDecisionTraces(window.localStorage,comparisonTraces);
+      setDecisionTraces(nextTraces);
+      setComparisonBatch(comparisonTraces);
+      setSelectedTraceId(comparisonTraces[Math.max(0,comparisonTraces.length-2)].traceId);
+      notify("مقایسه "+comparisonTraces.length+" نسخه روی Snapshot یکسان به‌صورت یکجا ثبت شد.");
+    } catch(error) {
+      notify(error instanceof Error?error.message:"Model version comparison failed.");
+    }
   };
   const send=()=>{
     if(!analysis||!snapshot)return notify("ابتدا تحلیل را اجرا کنید.");
@@ -396,6 +457,74 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
       <section className={panel}><Heading title="Market Regime & Trend" desc="خروجی محاسبه‌شده موتور از Snapshot"/><div className="grid grid-cols-2 gap-3"><div className="rounded-xl bg-[#091626] p-3"><div className="text-[9px] text-slate-500">رژیم بازار</div><div className="mt-2 text-sm font-bold">{market?.regime??"در انتظار تحلیل"}</div></div><div className="rounded-xl bg-[#091626] p-3"><div className="text-[9px] text-slate-500">روند</div><div className="mt-2 text-sm font-bold">{market?.trend??"—"}</div></div><div className="rounded-xl bg-[#091626] p-3"><div className="text-[9px] text-slate-500">نوسان‌پذیری</div><div className="mt-2 text-sm font-bold">{market?.volatility??"—"}</div></div><div className="rounded-xl bg-[#091626] p-3"><div className="text-[9px] text-slate-500">مومنتوم</div><div className="mt-2 text-sm font-bold">{market?.momentumPct===null||market?.momentumPct===undefined?"—":`${market.momentumPct.toFixed(3)}٪`}</div></div></div><div className="mt-4"><div className="mb-2 flex justify-between text-[10px]"><span className="text-slate-400">امتیاز Qualification</span><b>{entry?.score??0}/100</b></div><div className="h-2 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-gradient-to-l from-cyan-400 to-blue-500 transition-all" style={{width:`${entry?.score??0}%`}}/></div></div></section>
       <section className={panel}><Heading title="Entry Qualification Engine" desc="دلایل و موانع استخراج‌شده از موتور"/><div className="mb-3 flex items-center justify-between"><span className="text-[10px] text-slate-400">وضعیت صلاحیت</span><Tag tone={entry?.status==="ELIGIBLE"?"good":"warn"}>{entry?formatStatus(entry.status):"در انتظار تحلیل"}</Tag></div><div className="space-y-2">{entry?.reasons.map((reason,i)=><div key={i} className="rounded-lg bg-[#091626] p-2 text-[9px] leading-5 text-emerald-200">✓ {reason}</div>)}{entry?.blockers.map((reason,i)=><div key={i} className="rounded-lg bg-amber-400/5 p-2 text-[9px] leading-5 text-amber-200">! {reason}</div>)}</div>{!entry&&<p className="text-[10px] text-slate-500">پس از اجرای تحلیل، دلایل و موانع اینجا نمایش داده می‌شوند.</p>}</section>
     </div>
+    <section className={panel}>
+      <Heading title="MDAI Decision Observability" desc="ردیابی مرحله‌به‌مرحله تصمیم‌ها، مقایسه خروجی‌ها و سلامت داده‌های ثبت‌شده" right={<div className="flex flex-wrap gap-2"><Tag tone="warn">SYNTHETIC ONLY</Tag><button disabled={!snapshot||registry.models.length<2} onClick={runVersionComparison} className="rounded-lg border border-violet-500/30 px-3 py-1.5 text-[9px] text-violet-200 disabled:opacity-40">مقایسه نسخه‌ها روی Snapshot فعلی</button><button disabled={!decisionTraces.length} onClick={()=>{const blob=new Blob([JSON.stringify({format:"AVENOR_MDAI_DECISION_TRACES",schemaVersion:1,exportedAt:Date.now(),traces:decisionTraces},null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`avenor-mdai-decision-traces-${new Date().toISOString().slice(0,10)}.json`;a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);}} className="rounded-lg border border-cyan-500/30 px-3 py-1.5 text-[9px] text-cyan-200 disabled:opacity-40">خروجی Trace JSON</button></div>}/>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <MetricBox label="تصمیم‌های ثبت‌شده" value={String(decisionHealth.total)} note="حداکثر ۱۰۰ Trace در این مرورگر"/>
+        <MetricBox label="واجد شرایط" value={String(decisionHealth.eligible)} note="خروجی ELIGIBLE" tone="good"/>
+        <MetricBox label="WAIT / ردشده" value={String(decisionHealth.waiting+decisionHealth.rejected)} note={`${decisionHealth.waiting} انتظار · ${decisionHealth.rejected} رد`} tone="warn"/>
+        <MetricBox label="میانگین زمان" value={`${decisionHealth.averageDurationMs.toFixed(2)} ms`} note="مدت اجرای محلی ثبت‌شده"/>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Tag tone={decisionHealth.syntheticOnly?"good":"bad"}>{decisionHealth.syntheticOnly?"SYNTHETIC PROVENANCE OK":"PROVENANCE CHECK"}</Tag>
+        <Tag tone={decisionHealth.dataWarnings?"warn":"good"}>Data warnings: {decisionHealth.dataWarnings}</Tag>
+        <Tag tone={decisionHealth.blockerCount?"warn":"good"}>Blockers: {decisionHealth.blockerCount}</Tag>
+        <Tag>ML-assisted: {decisionHealth.mlAssisted}</Tag>
+        <Tag>Storage: local · max 100</Tag>
+      </div>
+      {comparisonBatch.length>0&&<div className="mt-4 overflow-x-auto rounded-xl border border-violet-500/20 bg-[#091626] p-3">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><b className="text-[10px]">گزارش مقایسه نسخه‌ها روی ورودی یکسان</b><Tag tone="info">{comparisonBatch.length} مدل · یک Snapshot</Tag></div>
+        <table className="w-full min-w-[560px] text-right text-[9px]">
+          <thead className="text-slate-500"><tr><th className="p-2">مدل / نسخه</th><th>پیش‌بینی ML</th><th>اعتماد</th><th>Gate</th><th>تصمیم نهایی</th><th>زمان</th></tr></thead>
+          <tbody>{comparisonBatch.map(trace=><tr key={trace.traceId} className="border-t border-slate-800">
+            <td className="p-2">{trace.ml?.algorithm} · v{trace.ml?.version}</td>
+            <td>{trace.ml?.label}</td><td>{((trace.ml?.confidence??0)*100).toFixed(1)}٪</td>
+            <td>{trace.ml?.gate}</td><td>{trace.finalDecision.direction} / {trace.finalDecision.status}</td><td>{trace.durationMs.toFixed(2)} ms</td>
+          </tr>)}</tbody>
+        </table>
+        <p className="mt-2 text-[8px] text-slate-500">تمام مدل‌ها با همان Snapshot و همان تصمیم پایه ارزیابی شده‌اند؛ زمان ثبت Trace متفاوت است و هیچ سفارش Demo ایجاد نمی‌شود.</p>
+      </div>}
+      {traceComparison&&<div className="mt-4 rounded-xl border border-slate-700 bg-[#091626] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-[10px]">مقایسه Trace انتخاب‌شده با آخرین Trace</b><Tag tone={traceComparison.sameInput?"good":"info"}>{traceComparison.sameInput?"ورودی یکسان":"ورودی متفاوت"}</Tag></div>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="rounded-lg bg-slate-800/60 p-2"><span className="text-[9px] text-slate-500">تغییر جهت</span><b className="mt-1 block text-xs">{traceComparison.directionChanged?"بله":"خیر"}</b></div>
+          <div className="rounded-lg bg-slate-800/60 p-2"><span className="text-[9px] text-slate-500">تغییر وضعیت</span><b className="mt-1 block text-xs">{traceComparison.statusChanged?"بله":"خیر"}</b></div>
+          <div className="rounded-lg bg-slate-800/60 p-2"><span className="text-[9px] text-slate-500">تغییر امتیاز</span><b className="mt-1 block text-xs" dir="ltr">{traceComparison.scoreDelta>0?"+":""}{traceComparison.scoreDelta}</b></div>
+          <div className="rounded-lg bg-slate-800/60 p-2"><span className="text-[9px] text-slate-500">تغییر اعتماد</span><b className="mt-1 block text-xs" dir="ltr">{traceComparison.confidenceDelta>0?"+":""}{traceComparison.confidenceDelta}</b></div>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-2 text-[8px] text-slate-400"><span>مدل مبنا: {traceComparison.leftModelLabel??"بدون ML"}</span><span>مدل مقایسه: {traceComparison.rightModelLabel??"بدون ML"}</span><Tag tone={traceComparison.modelChanged?"info":"warn"}>{traceComparison.modelChanged?"نسخه/مدل متفاوت":"مدل یکسان"}</Tag></div><p className="mt-2 text-[9px] text-slate-500">کدهای دلیل تغییرکرده: {traceComparison.changedReasonCodes.length?traceComparison.changedReasonCodes.join(" · "):"بدون تغییر"}</p>
+      </div>}
+      <div className="mt-4 grid gap-3 xl:grid-cols-[0.9fr_1.1fr]">
+        <div className="min-w-0 rounded-xl border border-slate-700 bg-[#091626] p-3">
+          <div className="mb-3 flex items-center justify-between"><b className="text-[10px]">Decision Trace History</b><Tag>{decisionTraces.length}/100</Tag></div>
+          <div className="max-h-[330px] space-y-2 overflow-y-auto">
+            {decisionTraces.length?decisionTraces.slice().reverse().map(trace=><button key={trace.traceId} onClick={()=>setSelectedTraceId(trace.traceId)} className={cx("w-full rounded-lg border p-2 text-right",selectedTrace?.traceId===trace.traceId?"border-cyan-400/50 bg-cyan-400/5":"border-slate-800 bg-slate-800/30")}>
+              <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-[10px]">{trace.symbol} · {trace.timeframe}</b><Tag tone={trace.finalDecision.status==="ELIGIBLE"?"good":trace.finalDecision.status==="INELIGIBLE"?"bad":"warn"}>{trace.finalDecision.direction} / {trace.finalDecision.status}</Tag></div>
+              <div className="mt-1 flex flex-wrap justify-between gap-2 text-[8px] text-slate-500"><span>{new Date(trace.createdAt).toLocaleString()}</span><span>{trace.durationMs.toFixed(2)} ms · {trace.sampleCount} samples</span></div>
+            </button>):<p className="py-6 text-center text-[9px] text-slate-500">هنوز Trace ثبت نشده است. یک تحلیل MDAI اجرا کنید.</p>}
+          </div>
+        </div>
+        <div className="min-w-0 rounded-xl border border-slate-700 bg-[#091626] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-[10px]">Decision Explainability · جزئیات مسیر</b>{selectedTrace&&<Tag tone="info">{selectedTrace.requestId}</Tag>}</div>
+          {selectedTrace?<>
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <div className="rounded-lg bg-slate-800/60 p-2"><span className="text-[8px] text-slate-500">Base</span><b className="mt-1 block text-xs">{selectedTrace.baseDecision.direction}</b></div>
+              <div className="rounded-lg bg-slate-800/60 p-2"><span className="text-[8px] text-slate-500">Final</span><b className="mt-1 block text-xs">{selectedTrace.finalDecision.direction}</b></div>
+              <div className="rounded-lg bg-slate-800/60 p-2"><span className="text-[8px] text-slate-500">Fingerprint</span><b className="mt-1 block font-mono text-[10px]">{selectedTrace.snapshotFingerprint}</b></div>
+            </div>
+            {selectedTrace.ml&&<div className="mt-2 rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-2 text-[9px]"><b>{selectedTrace.ml.algorithm} v{selectedTrace.ml.version}</b><span className="mx-2 text-slate-500">·</span>Gate: {selectedTrace.ml.gate}<span className="mx-2 text-slate-500">·</span>Prediction: {selectedTrace.ml.label} ({(selectedTrace.ml.confidence*100).toFixed(1)}٪)</div>}
+            <div className="mt-3 space-y-2">
+              {selectedTrace.stages.map(stage=><div key={stage.id} className="rounded-lg border border-slate-800 p-2">
+                <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-[9px]">{stage.id.replaceAll("_"," ")}</b><Tag tone={stage.status==="PASS"?"good":stage.status==="BLOCK"?"bad":"warn"}>{stage.status}</Tag></div>
+                <p className="mt-1 text-[9px] leading-5 text-slate-300">{stage.summary}</p>
+                {stage.details.length>0&&<ul className="mt-1 space-y-1">{stage.details.map((detail,index)=><li key={index} className="break-words text-[8px] leading-4 text-slate-500">• {detail}</li>)}</ul>}
+              </div>)}
+            </div>
+          </>:<p className="py-6 text-center text-[9px] text-slate-500">برای مشاهده جزئیات، یک Trace را انتخاب کنید.</p>}
+        </div>
+      </div>
+      <p className="mt-3 text-[8px] leading-5 text-slate-500">این داشبورد کیفیت ثبت، منشأ داده، زمان اجرا و دلایل داخلی تصمیم را پایش می‌کند؛ شمارش تصمیم‌های واجد شرایط یا WAIT به‌معنای سنجش سودآوری یا اعتبار پیش‌بینی بازار نیست. تمام داده‌ها مصنوعی و اجرای واقعی غیرفعال است.</p>
+    </section>
     <section className={panel}><Heading title="Scenario Analysis" desc="انتخاب سناریوی مصنوعی برای آزمون مسیرهای موتور"/><div className="grid gap-3 md:grid-cols-3">{[{id:"bull" as Scenario,name:"سناریوی صعودی",desc:"کندل‌های صعودی ساختگی",tone:"good" as Tone},{id:"bear" as Scenario,name:"سناریوی نزولی",desc:"کندل‌های نزولی ساختگی",tone:"bad" as Tone},{id:"balanced" as Scenario,name:"سناریوی خنثی",desc:"کندل‌های بدون روند",tone:"warn" as Tone}].map(x=><button key={x.id} onClick={()=>{setScenario(x.id);invalidate()}} className={cx("rounded-xl border p-3 text-right",scenario===x.id?"border-cyan-400/50 bg-cyan-400/5":"border-slate-700 bg-[#091626]")}><div className="flex items-center justify-between"><b className="text-xs">{x.name}</b><Tag tone={x.tone}>{x.id===scenario?"انتخاب‌شده":"سناریو"}</Tag></div><p className="mt-2 text-[9px] text-slate-500">{x.desc}</p></button>)}</div><div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-[#091626] p-3"><div><div className="text-xs font-bold">خروجی نهایی موتور</div><p className="mt-1 text-[10px] text-slate-400">{analysis?`${analysis.direction} · ${formatStatus(analysis.status)} · ${analysis.score}/100 · executionAllowed=false`:"برای مشاهده خروجی، تحلیل را اجرا کنید."}</p></div><button onClick={send} disabled={!analysis} className="rounded-xl bg-cyan-600 px-4 py-2.5 text-[10px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">ارسال Snapshot و تصمیم به Smart Trading</button></div></section>
     <section className={panel}>
       <Heading title="MDAI · ML Benchmark & Model Registry" desc="۸ ویژگی مهندسی‌شده · مقایسه دو الگوریتم · گزارش خطا · نسخه‌بندی مدل‌ها" right={<Tag tone="warn">SYNTHETIC ML ONLY</Tag>}/>
