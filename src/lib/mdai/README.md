@@ -176,3 +176,20 @@ These observability counters describe software behavior and trace completeness o
 - Market Intelligence displays the latest governance events and aggregate run counts, and restores them after a page reload.
 - Storage key: `avenor:mdai-model-governance:v1`.
 - Governance history is browser-local and synthetic-only. It is not a certification, model approval for live use, or evidence of real-market performance.
+
+## Model lifecycle and synthetic quality gate
+
+- `model-lifecycle.ts` tracks each registered synthetic model version through `DRAFT`, `BENCHMARKED`, `IN_REVIEW`, `PASSED`, and `DISABLED`.
+- Every transition is append-only in a bounded browser-local audit trail. Invalid transitions are rejected.
+- A quality-gate evidence bundle must match the same model ID, algorithm, and semantic version across benchmark, calibration/drift, and walk-forward reports.
+- The gate checks benchmark sample count, test accuracy/Macro-F1, calibration ECE/Brier, combined-shift PSI/Macro-F1, and chronological walk-forward accuracy/Macro-F1/stability.
+- A `PASSED` state means only that configured synthetic software-quality thresholds were met. It is not real-market validation, certification, or permission to generate live signals or execute orders.
+- The gate independently recomputes its result before recording evidence or accepting a pass transition.
+
+## Synthetic drift intelligence
+
+- `model-drift.ts` persists per-model synthetic validation observations and compares each new run with the preceding observation for that same model.
+- Absolute alert/watch thresholds include combined-shift PSI and calibration ECE; trend thresholds monitor changes in test accuracy, combined-shift Macro-F1, and Brier score.
+- The first observation establishes a baseline unless an absolute threshold already warrants a watch or alert.
+- Drift history and assessments are bounded browser-local records. Malformed persisted entries are filtered during recovery.
+- These alerts describe controlled synthetic perturbations and synthetic test metrics only. They are not live market monitoring or evidence of actual market drift.
