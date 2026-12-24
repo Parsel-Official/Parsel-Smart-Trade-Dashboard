@@ -17,3 +17,4 @@ export * from "./ml-validation";
 export * from "./walk-forward-validation";
 export * from "./model-governance";
 export * from "./model-lifecycle";
+export * from "./model-drift";
