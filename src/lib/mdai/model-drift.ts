@@ -106,7 +106,7 @@ export function evaluateSyntheticDrift(
   let severity: DriftSeverity = previous ? "CLEAR" : "BASELINE_REQUIRED";
   const raise = (level: "WATCH" | "ALERT", reason: string) => {
     reasons.push(reason);
-    if (level === "ALERT" || (level === "WATCH" && severity === "CLEAR")) severity = level;
+    if (level === "ALERT" || (level === "WATCH" && (severity === "CLEAR" || severity === "BASELINE_REQUIRED"))) severity = level;
   };
   if (current.combinedPsi >= 0.25) raise("ALERT", "Combined-shift PSI reached or exceeded 0.25.");
   else if (current.combinedPsi >= 0.15) raise("WATCH", "Combined-shift PSI reached the 0.15 watch threshold.");
