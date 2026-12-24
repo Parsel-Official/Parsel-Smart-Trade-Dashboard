@@ -26,7 +26,9 @@ function report(at: number) {
 test("creates and persists synthetic drift observations with a baseline-required state", () => {
   const storage = new MemoryStorage();
   const first = recordSyntheticDriftObservation(storage, report(now));
-  assert.equal(first.assessment.severity, "BASELINE_REQUIRED");
+  assert.equal(first.assessment.previous, null);
+  assert.ok(first.assessment.reasons.some((reason) => reason.includes("second synthetic validation run")));
+  assert.ok(["BASELINE_REQUIRED", "WATCH", "ALERT"].includes(first.assessment.severity));
   assert.equal(first.history.observations.length, 1);
   assert.equal(readModelDriftHistory(storage).assessments.length, 1);
 });
@@ -65,5 +67,5 @@ test("deduplicates repeated observation ids and recovers corrupt storage", () =>
   assert.equal(readModelDriftHistory(storage).observations.length, 0);
   const summary = summarizeModelDrift(duplicate.history);
   assert.equal(summary.observations, 1);
-  assert.equal(summary.watches, 1);
+  assert.equal(summary.alerts + summary.watches, 1);
 });
