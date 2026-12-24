@@ -32,6 +32,9 @@ import {
   createSyntheticQualityEvidence,
   evaluateSyntheticQualityGate,
   recordModelQualityGate,
+  readModelDriftHistory,
+  recordSyntheticDriftObservation,
+  summarizeModelDrift,
   createDecisionTrace,
   appendDecisionTrace,
   appendDecisionTraces,
@@ -57,6 +60,8 @@ import type {
   ModelGovernanceRecord,
   ModelLifecycleRecord,
   QualityGateResult,
+  ModelDriftHistory,
+  SyntheticDriftAssessment,
   DecisionTrace,
 } from "../../../lib/mdai";
 
@@ -273,6 +278,9 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
   const [lifecycle,setLifecycle]=useState<ModelLifecycleRecord>(()=>typeof window!=="undefined"?readModelLifecycle(window.localStorage):{schemaVersion:1,updatedAt:0,entries:[],events:[]});
   const lifecycleSummary=useMemo(()=>summarizeModelLifecycle(lifecycle),[lifecycle]);
   const [qualityGate,setQualityGate]=useState<QualityGateResult|null>(()=>{const selected=typeof window!=="undefined"?getActiveSyntheticModel(window.localStorage):null;return lifecycle.entries.find((entry)=>entry.modelId===selected?.id)?.latestQualityGate??null;});
+  const [driftHistory,setDriftHistory]=useState<ModelDriftHistory>(()=>typeof window!=="undefined"?readModelDriftHistory(window.localStorage):{schemaVersion:1,updatedAt:0,observations:[],assessments:[]});
+  const driftSummary=useMemo(()=>summarizeModelDrift(driftHistory),[driftHistory]);
+  const [latestDrift,setLatestDrift]=useState<SyntheticDriftAssessment|null>(()=>{const selected=typeof window!=="undefined"?getActiveSyntheticModel(window.localStorage):null;return driftHistory.assessments.filter((item)=>item.modelId===selected?.id).at(-1)??null;});
   const [registry,setRegistry]=useState(()=>typeof window!=="undefined"?readModelRegistry(window.localStorage):{schemaVersion:1 as const,updatedAt:0,activeModelId:null,models:[] as MLModel[]});
   const [activeModel,setActiveModel]=useState<MLModel | null>(()=>typeof window!=="undefined"?getActiveSyntheticModel(window.localStorage):null);
   const registryFileInput=useRef<HTMLInputElement>(null);
@@ -306,6 +314,7 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
       const selected=nextRegistry.models.find((model)=>model.id===report.selectedModelId)??null;
       setActiveModel(selected);
       setQualityGate(lifecycle.entries.find((entry)=>entry.modelId===modelId)?.latestQualityGate??null);
+      setLatestDrift(driftHistory.assessments.filter((item)=>item.modelId===modelId).at(-1)??null);
       setValidationReport(selected?runSyntheticModelValidation(selected,Date.now(),100):null);
       setValidationError("");
       setMlGateEnabled(false);
@@ -322,6 +331,9 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
     try {
       const report=runSyntheticModelValidation(activeModel,Date.now(),100);
       setValidationReport(report);
+      const driftResult=recordSyntheticDriftObservation(window.localStorage,report);
+      setDriftHistory(driftResult.history);
+      setLatestDrift(driftResult.assessment);
       setGovernance(appendModelGovernanceEvent(window.localStorage,createValidationGovernanceEvent(report)));
       setValidationError("");
       notify("Calibration و آزمون Drift مصنوعی کامل شد.");
@@ -702,6 +714,14 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
           <MetricBox label="Passed" value={String(lifecycleSummary.passed)} note="عبور از گیت مصنوعی" tone="good"/>
           <MetricBox label="Disabled" value={String(lifecycleSummary.disabled)} note="غیرفعال"/>
           <MetricBox label="Gate failures" value={String(lifecycleSummary.failedQualityGates)} note="ارزیابی ناموفق" tone="warn"/>
+        </div>
+        <div className="mt-3 rounded-lg border border-slate-700 bg-slate-800/40 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-[9px]">Synthetic Drift Intelligence</b><div className="flex gap-2"><Tag tone="warn">{driftSummary.observations} runs</Tag><Tag tone={driftSummary.alerts>0?"bad":"good"}>{driftSummary.alerts} alerts</Tag><Tag tone="warn">{driftSummary.watches} watches</Tag></div></div>
+          {latestDrift?<div className="mt-2">
+            <div className="flex flex-wrap items-center gap-2"><span className="text-[8px] text-slate-500">{latestDrift.modelId}</span><Tag tone={latestDrift.severity==="ALERT"?"bad":latestDrift.severity==="CLEAR"?"good":"warn"}>{latestDrift.severity}</Tag></div>
+            <ul className="mt-2 space-y-1">{latestDrift.reasons.map((reason,index)=><li key={index} className="text-[8px] leading-4 text-slate-400">• {reason}</li>)}</ul>
+          </div>:<p className="mt-2 text-[8px] text-slate-500">پس از اجرای حداقل یک Validation، خط مبنای مصنوعی ثبت می‌شود؛ اجرای بعدی تغییرات را با آن مقایسه می‌کند.</p>}
+          <p className="mt-2 text-[8px] leading-4 text-slate-500">PSI، ECE، Brier، Accuracy و Macro-F1 فقط روی گزارش‌های مصنوعی پایش می‌شوند و هشدار بازار زنده نیستند.</p>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button onClick={runQualityGate} disabled={!activeModel||!benchmark||!validationReport||!walkForwardReport} className="rounded-lg border border-violet-400/30 px-3 py-2 text-[9px] text-violet-200 disabled:opacity-40">اجرای Quality Gate مدل منتخب</button>
