@@ -26,6 +26,12 @@ import {
   createValidationGovernanceEvent,
   createWalkForwardGovernanceEvent,
   summarizeModelGovernance,
+  readModelLifecycle,
+  summarizeModelLifecycle,
+  transitionModelLifecycle,
+  createSyntheticQualityEvidence,
+  evaluateSyntheticQualityGate,
+  recordModelQualityGate,
   createDecisionTrace,
   appendDecisionTrace,
   appendDecisionTraces,
@@ -49,6 +55,8 @@ import type {
   SyntheticModelValidationReport,
   SyntheticWalkForwardReport,
   ModelGovernanceRecord,
+  ModelLifecycleRecord,
+  QualityGateResult,
   DecisionTrace,
 } from "../../../lib/mdai";
 
@@ -262,6 +270,9 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
   const [walkForwardError,setWalkForwardError]=useState("");
   const [governance,setGovernance]=useState<ModelGovernanceRecord>(()=>typeof window!=="undefined"?readModelGovernance(window.localStorage):{schemaVersion:1,updatedAt:0,events:[]});
   const governanceSummary=useMemo(()=>summarizeModelGovernance(governance),[governance]);
+  const [lifecycle,setLifecycle]=useState<ModelLifecycleRecord>(()=>typeof window!=="undefined"?readModelLifecycle(window.localStorage):{schemaVersion:1,updatedAt:0,entries:[],events:[]});
+  const lifecycleSummary=useMemo(()=>summarizeModelLifecycle(lifecycle),[lifecycle]);
+  const [qualityGate,setQualityGate]=useState<QualityGateResult|null>(null);
   const [registry,setRegistry]=useState(()=>typeof window!=="undefined"?readModelRegistry(window.localStorage):{schemaVersion:1 as const,updatedAt:0,activeModelId:null,models:[] as MLModel[]});
   const [activeModel,setActiveModel]=useState<MLModel | null>(()=>typeof window!=="undefined"?getActiveSyntheticModel(window.localStorage):null);
   const registryFileInput=useRef<HTMLInputElement>(null);
@@ -286,6 +297,12 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
       setTrainingError("");
       const nextRegistry=registerSyntheticModels(window.localStorage,report.evaluations.map(evaluation=>evaluation.model),report.selectedModelId);
       setRegistry(nextRegistry);
+      let nextLifecycle=readModelLifecycle(window.localStorage);
+      for(const model of report.evaluations.map((evaluation)=>evaluation.model)){
+        nextLifecycle=transitionModelLifecycle(window.localStorage,model,"BENCHMARK");
+      }
+      setLifecycle(nextLifecycle);
+      setQualityGate(null);
       const selected=nextRegistry.models.find((model)=>model.id===report.selectedModelId)??null;
       setActiveModel(selected);
       setValidationReport(selected?runSyntheticModelValidation(selected,Date.now(),100):null);
@@ -321,6 +338,33 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
     } catch(error) {
       setWalkForwardError(error instanceof Error?error.message:"Walk-forward validation failed.");
     }
+  };
+  const runQualityGate=()=>{
+    if(!activeModel||!benchmark||!validationReport||!walkForwardReport){
+      return notify("برای Quality Gate باید Benchmark، Calibration/Drift و Walk-Forward مدل منتخب اجرا شده باشند.");
+    }
+    try{
+      const evidence=createSyntheticQualityEvidence(activeModel,benchmark,validationReport,walkForwardReport);
+      const result=evaluateSyntheticQualityGate(activeModel,evidence);
+      setQualityGate(result);
+      setLifecycle(recordModelQualityGate(window.localStorage,activeModel,result));
+      notify(result.passed?"Quality Gate مصنوعی با موفقیت عبور کرد؛ این تأیید بازار واقعی نیست.":"Quality Gate مصنوعی رد شد؛ موارد ناموفق را بررسی کنید.");
+    }catch(error){notify(error instanceof Error?error.message:"Synthetic quality gate failed.");}
+  };
+  const submitModelForReview=(model:MLModel)=>{
+    try{setLifecycle(transitionModelLifecycle(window.localStorage,model,"SUBMIT_REVIEW"));notify("نسخه برای بازبینی داخلی ثبت شد.");}
+    catch(error){notify(error instanceof Error?error.message:"Lifecycle transition failed.");}
+  };
+  const approveSyntheticGate=(model:MLModel)=>{
+    try{
+      if(!qualityGate||qualityGate.modelId!==model.id||!qualityGate.passed)throw new Error("ابتدا Quality Gate موفق همین نسخه را اجرا کنید.");
+      setLifecycle(transitionModelLifecycle(window.localStorage,model,"PASS",qualityGate));
+      notify("نسخه فقط از گیت کیفیت مصنوعی عبور کرد؛ مجوز استفاده واقعی صادر نشده است.");
+    }catch(error){notify(error instanceof Error?error.message:"Lifecycle approval failed.");}
+  };
+  const disableLifecycleModel=(model:MLModel)=>{
+    try{setLifecycle(transitionModelLifecycle(window.localStorage,model,"DISABLE"));notify("نسخه در Lifecycle غیرفعال شد.");}
+    catch(error){notify(error instanceof Error?error.message:"Lifecycle transition failed.");}
   };
   const selectRegisteredModel=(modelId:string)=>{
     try {
@@ -644,6 +688,45 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
           </div>):<p className="text-[9px] text-slate-500">پس از اجرای Benchmark یا Validation، سوابق در این بخش ذخیره می‌شوند.</p>}
         </div>
         <p className="mt-2 text-[8px] text-slate-500">این سوابق در LocalStorage همین مرورگر نگهداری می‌شوند؛ پاک‌کردن داده مرورگر آن‌ها را حذف می‌کند. این نتایج معادل عملکرد بازار واقعی نیستند.</p>
+      </section>
+      <section className="mt-4 rounded-xl border border-violet-500/25 bg-[#091626] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><b className="text-[10px]">MDAI Model Lifecycle & Quality Gate</b><p className="mt-1 text-[9px] text-slate-500">چرخه عمر نسخه‌ها و معیارهای کنترل کیفیت؛ ارزیابی صرفاً Synthetic</p></div>
+          <Tag tone="warn">SIMULATION ONLY</Tag>
+        </div>
+        <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">
+          <MetricBox label="Draft" value={String(lifecycleSummary.draft)} note="پیش‌نویس"/>
+          <MetricBox label="Benchmarked" value={String(lifecycleSummary.benchmarked)} note="بنچمارک شده"/>
+          <MetricBox label="In Review" value={String(lifecycleSummary.inReview)} note="در بازبینی"/>
+          <MetricBox label="Passed" value={String(lifecycleSummary.passed)} note="عبور از گیت مصنوعی" tone="good"/>
+          <MetricBox label="Disabled" value={String(lifecycleSummary.disabled)} note="غیرفعال"/>
+          <MetricBox label="Gate failures" value={String(lifecycleSummary.failedQualityGates)} note="ارزیابی ناموفق" tone="warn"/>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button onClick={runQualityGate} disabled={!activeModel||!benchmark||!validationReport||!walkForwardReport} className="rounded-lg border border-violet-400/30 px-3 py-2 text-[9px] text-violet-200 disabled:opacity-40">اجرای Quality Gate مدل منتخب</button>
+          {qualityGate&&<Tag tone={qualityGate.passed?"good":"bad"}>{qualityGate.passed?"GATE PASSED":"GATE FAILED"}</Tag>}
+        </div>
+        {qualityGate&&<div className="mt-3 rounded-lg border border-slate-700 bg-slate-800/50 p-3">
+          <div className="flex flex-wrap justify-between gap-2 text-[9px]"><b>{qualityGate.modelId}</b><span className={qualityGate.passed?"text-emerald-300":"text-rose-300"}>{qualityGate.failures.length} معیار ناموفق</span></div>
+          {qualityGate.failures.length>0?<ul className="mt-2 space-y-1">{qualityGate.failures.map((failure,index)=><li key={index} className="text-[8px] text-rose-300">• {failure}</li>)}</ul>:<p className="mt-2 text-[8px] text-emerald-300">تمام معیارهای عددی تعریف‌شده در ارزیابی مصنوعی پاس شدند.</p>}
+          <p className="mt-2 text-[8px] leading-5 text-slate-500">{qualityGate.warnings.join(" ")}</p>
+        </div>}
+        <div className="mt-3 space-y-2">
+          {lifecycle.entries.length?lifecycle.entries.slice().reverse().map(entry=>{
+            const model=registry.models.find(item=>item.id===entry.modelId);
+            const statusTone=entry.status==="PASSED"?"good":entry.status==="DISABLED"?"bad":entry.status==="IN_REVIEW"?"warn":"info";
+            return <div key={entry.modelId} className="rounded-lg border border-slate-700/70 bg-slate-800/40 p-2">
+              <div className="flex flex-wrap items-center justify-between gap-2"><div><b className="text-[9px]">{entry.algorithm} · v{entry.version}</b><p className="mt-1 text-[8px] text-slate-500">{entry.modelId}</p></div><Tag tone={statusTone}>{entry.status}</Tag></div>
+              {entry.latestQualityGate&&<p className="mt-2 text-[8px] text-slate-400">Quality Gate: <b className={entry.latestQualityGate.passed?"text-emerald-300":"text-rose-300"}>{entry.latestQualityGate.passed?"PASS":"FAIL"}</b> · {entry.latestQualityGate.failures.length} failure(s)</p>}
+              {model&&<div className="mt-2 flex flex-wrap gap-2">
+                {entry.status==="BENCHMARKED"&&<button onClick={()=>submitModelForReview(model)} className="rounded border border-amber-400/30 px-2 py-1 text-[8px] text-amber-200">ارسال برای بازبینی</button>}
+                {entry.status==="IN_REVIEW"&&<button disabled={!qualityGate?.passed||qualityGate.modelId!==entry.modelId} onClick={()=>approveSyntheticGate(model)} className="rounded border border-emerald-400/30 px-2 py-1 text-[8px] text-emerald-200 disabled:opacity-40">ثبت عبور از گیت</button>}
+                {entry.status!=="DISABLED"&&<button onClick={()=>disableLifecycleModel(model)} className="rounded border border-rose-400/30 px-2 py-1 text-[8px] text-rose-200">غیرفعال‌سازی</button>}
+              </div>}
+            </div>;
+          }):<p className="text-[9px] text-slate-500">پس از اجرای Benchmark، نسخه‌ها در چرخه عمر ثبت می‌شوند.</p>}
+        </div>
+        <p className="mt-3 text-[8px] leading-5 text-amber-200/70">«Passed» فقط عبور از آستانه‌های داده مصنوعی را نشان می‌دهد؛ این وضعیت به معنی اعتبارسنجی بازار، توصیه معاملاتی یا اجازه اجرای سفارش نیست.</p>
       </section>
       <div className="mt-4 rounded-xl border border-slate-700 bg-[#091626] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><b className="text-[10px]">Model Registry · نسخه‌های ذخیره‌شده در این مرورگر</b><p className="mt-1 text-[8px] text-slate-500">مدیریت نسخه‌ها و پشتیبان JSON · فقط مدل‌های مصنوعی</p></div><div className="flex flex-wrap items-center gap-2"><Tag tone="info">{registry.models.length}/12 models</Tag><button onClick={exportRegistry} disabled={!registry.models.length} className="rounded border border-cyan-500/30 px-2 py-1.5 text-[9px] text-cyan-200 disabled:opacity-40">خروجی JSON</button><button onClick={()=>registryFileInput.current?.click()} className="rounded border border-slate-600 px-2 py-1.5 text-[9px] text-slate-200">ورود JSON</button><input ref={registryFileInput} type="file" accept="application/json,.json" className="hidden" onChange={event=>void importRegistry(event.target.files?.[0])}/></div></div>
