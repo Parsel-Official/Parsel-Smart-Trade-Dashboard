@@ -272,7 +272,7 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
   const governanceSummary=useMemo(()=>summarizeModelGovernance(governance),[governance]);
   const [lifecycle,setLifecycle]=useState<ModelLifecycleRecord>(()=>typeof window!=="undefined"?readModelLifecycle(window.localStorage):{schemaVersion:1,updatedAt:0,entries:[],events:[]});
   const lifecycleSummary=useMemo(()=>summarizeModelLifecycle(lifecycle),[lifecycle]);
-  const [qualityGate,setQualityGate]=useState<QualityGateResult|null>(null);
+  const [qualityGate,setQualityGate]=useState<QualityGateResult|null>(()=>lifecycle.entries.at(-1)?.latestQualityGate??null);
   const [registry,setRegistry]=useState(()=>typeof window!=="undefined"?readModelRegistry(window.localStorage):{schemaVersion:1 as const,updatedAt:0,activeModelId:null,models:[] as MLModel[]});
   const [activeModel,setActiveModel]=useState<MLModel | null>(()=>typeof window!=="undefined"?getActiveSyntheticModel(window.localStorage):null);
   const registryFileInput=useRef<HTMLInputElement>(null);
@@ -305,6 +305,7 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
       setQualityGate(null);
       const selected=nextRegistry.models.find((model)=>model.id===report.selectedModelId)??null;
       setActiveModel(selected);
+      setQualityGate(lifecycle.entries.find((entry)=>entry.modelId===modelId)?.latestQualityGate??null);
       setValidationReport(selected?runSyntheticModelValidation(selected,Date.now(),100):null);
       setValidationError("");
       setMlGateEnabled(false);
