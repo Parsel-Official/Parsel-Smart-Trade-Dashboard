@@ -68,6 +68,19 @@ test("enforces benchmark, review, quality-gate pass, disable and reopen transiti
   assert.equal(record.events.length, gate.passed ? 5 : 4);
 });
 
+test("rejects forged passing quality-gate results", () => {
+  const { model, evidence } = fixture();
+  const storage = new MemoryStorage();
+  const failingEvidence = { ...evidence, validation: { ...evidence.validation, combinedPsi: 1 } };
+  const actual = evaluateSyntheticQualityGate(model, failingEvidence, now + 3);
+  assert.equal(actual.passed, false);
+  const forged = { ...actual, passed: true, failures: [] };
+  assert.throws(() => recordModelQualityGate(storage, model, forged, now + 4), /independent verification/i);
+  transitionModelLifecycle(storage, model, "BENCHMARK", undefined, now + 5);
+  transitionModelLifecycle(storage, model, "SUBMIT_REVIEW", undefined, now + 6);
+  assert.throws(() => transitionModelLifecycle(storage, model, "PASS", forged, now + 7), /Invalid lifecycle transition/i);
+});
+
 test("persists gate evidence, summarizes lifecycle states and recovers corrupt storage", () => {
   const { model, evidence } = fixture();
   const storage = new MemoryStorage();
