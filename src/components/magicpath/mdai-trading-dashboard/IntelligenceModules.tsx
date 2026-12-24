@@ -742,10 +742,19 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
               {model&&<div className="mt-2 flex flex-wrap gap-2">
                 {entry.status==="BENCHMARKED"&&<button onClick={()=>submitModelForReview(model)} className="rounded border border-amber-400/30 px-2 py-1 text-[8px] text-amber-200">ارسال برای بازبینی</button>}
                 {entry.status==="IN_REVIEW"&&<button disabled={!qualityGate?.passed||qualityGate.modelId!==entry.modelId} onClick={()=>approveSyntheticGate(model)} className="rounded border border-emerald-400/30 px-2 py-1 text-[8px] text-emerald-200 disabled:opacity-40">ثبت عبور از گیت</button>}
-                {entry.status!=="DISABLED"&&<button onClick={()=>disableLifecycleModel(model)} className="rounded border border-rose-400/30 px-2 py-1 text-[8px] text-rose-200">غیرفعال‌سازی</button>}
+                {entry.status!=="DISABLED"&&<button onClick={()=>disableLifecycleModel(model)} className="rounded border border-rose-400/30 px-2 py-1 text-[8px] text-rose-200">غیرفعال‌سازی</button>}{entry.status==="DISABLED"&&<button onClick={()=>{try{setLifecycle(transitionModelLifecycle(window.localStorage,model,"REOPEN"));notify("نسخه به وضعیت Draft بازگشت.");}catch(error){notify(error instanceof Error?error.message:"Lifecycle reopen failed.");}}} className="rounded border border-cyan-400/30 px-2 py-1 text-[8px] text-cyan-200">بازگشایی به Draft</button>}
               </div>}
             </div>;
           }):<p className="text-[9px] text-slate-500">پس از اجرای Benchmark، نسخه‌ها در چرخه عمر ثبت می‌شوند.</p>}
+        </div>
+        <div className="mt-3 border-t border-slate-700 pt-3">
+          <b className="text-[9px]">Version Governance · Audit Trail</b>
+          <div className="mt-2 space-y-1">
+            {lifecycle.events.length?lifecycle.events.slice().reverse().slice(0,10).map(event=><div key={event.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-slate-800/40 px-2 py-1.5 text-[8px]">
+              <span className="text-slate-300">{event.modelId} · {event.from??"NEW"} → {event.to}</span>
+              <span className="text-slate-500">{event.action} · {new Date(event.at).toLocaleString()}</span>
+            </div>):<p className="text-[8px] text-slate-500">تاریخچه تغییر وضعیت پس از اولین Benchmark ثبت می‌شود.</p>}
+          </div>
         </div>
         <p className="mt-3 text-[8px] leading-5 text-amber-200/70">«Passed» فقط عبور از آستانه‌های داده مصنوعی را نشان می‌دهد؛ این وضعیت به معنی اعتبارسنجی بازار، توصیه معاملاتی یا اجازه اجرای سفارش نیست.</p>
       </section>
