@@ -116,8 +116,9 @@ export function evaluateSyntheticQualityGate(
   evidence: SyntheticQualityEvidence,
   now = Date.now(),
 ): QualityGateResult {
-  if (model.source !== "SYNTHETIC" || model.simulationOnly !== true || evidence.source !== "SYNTHETIC_ONLY"
-    || evidence.modelId !== model.id || evidence.algorithm !== model.algorithm || evidence.version !== model.version) {
+  if (model.source !== "SYNTHETIC" || model.simulationOnly !== true || !validEvidence(evidence)
+    || evidence.source !== "SYNTHETIC_ONLY" || evidence.modelId !== model.id
+    || evidence.algorithm !== model.algorithm || evidence.version !== model.version) {
     throw new Error("Quality gate rejected mismatched or non-synthetic model evidence.");
   }
   const failures: string[] = [];
@@ -231,8 +232,9 @@ export function transitionModelLifecycle(
   let to: ModelLifecycleStatus;
   if (action === "BENCHMARK" && (from === null || from === "DRAFT" || from === "BENCHMARKED")) to = "BENCHMARKED";
   else if (action === "SUBMIT_REVIEW" && from === "BENCHMARKED") to = "IN_REVIEW";
-  else if (action === "PASS" && from === "IN_REVIEW" && qualityGate?.passed
-    && qualityGate.modelId === model.id) to = "PASSED";
+  else if (action === "PASS" && from === "IN_REVIEW" && qualityGate?.modelId === model.id
+    && qualityGate.passed && validEvidence(qualityGate.evidence)
+    && evaluateSyntheticQualityGate(model, qualityGate.evidence, qualityGate.evaluatedAt).passed) to = "PASSED";
   else if (action === "DISABLE" && from !== "DISABLED") to = "DISABLED";
   else if (action === "REOPEN" && from === "DISABLED") to = "DRAFT";
   else throw new Error("Invalid lifecycle transition or missing passing quality-gate evidence.");
@@ -256,15 +258,19 @@ export function recordModelQualityGate(
   result: QualityGateResult,
   now = Date.now(),
 ): ModelLifecycleRecord {
-  if (result.modelId !== model.id || result.evidence.modelId !== model.id) {
-    throw new Error("Quality-gate result does not match the model.");
+  if (result.modelId !== model.id || result.evidence.modelId !== model.id || !validEvidence(result.evidence)) {
+    throw new Error("Quality-gate result does not match the model or contains invalid evidence.");
+  }
+  const verified = evaluateSyntheticQualityGate(model, result.evidence, result.evaluatedAt);
+  if (verified.passed !== result.passed || verified.failures.join("|") !== result.failures.join("|")) {
+    throw new Error("Quality-gate result failed independent verification.");
   }
   const current = readModelLifecycle(storage);
   const existing = current.entries.find((entry) => entry.modelId === model.id);
   const status = existing?.status ?? "BENCHMARKED";
   const entry: ModelLifecycleEntry = {
     modelId: model.id, algorithm: model.algorithm, version: model.version, status,
-    createdAt: existing?.createdAt ?? now, updatedAt: now, latestQualityGate: result,
+    createdAt: existing?.createdAt ?? now, updatedAt: now, latestQualityGate: verified,
   };
   return persist(storage, { ...current, entries: [...current.entries.filter((item) => item.modelId !== model.id), entry].slice(-MODEL_LIFECYCLE_LIMIT) });
 }
