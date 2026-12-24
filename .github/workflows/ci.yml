@@ -1,4 +1,5 @@
 name: Avenor CI
+# Runs regression tests and verifies the production bundle on Develop.
 
 on:
   push:
