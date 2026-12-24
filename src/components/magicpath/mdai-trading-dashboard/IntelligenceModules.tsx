@@ -313,8 +313,6 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
       setQualityGate(null);
       const selected=nextRegistry.models.find((model)=>model.id===report.selectedModelId)??null;
       setActiveModel(selected);
-      setQualityGate(lifecycle.entries.find((entry)=>entry.modelId===modelId)?.latestQualityGate??null);
-      setLatestDrift(driftHistory.assessments.filter((item)=>item.modelId===modelId).at(-1)??null);
       setValidationReport(selected?runSyntheticModelValidation(selected,Date.now(),100):null);
       setValidationError("");
       setMlGateEnabled(false);
@@ -385,6 +383,8 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
       setRegistry(next);
       const selected=next.models.find((model)=>model.id===modelId)??null;
       setActiveModel(selected);
+      setQualityGate(lifecycle.entries.find((entry)=>entry.modelId===modelId)?.latestQualityGate??null);
+      setLatestDrift(driftHistory.assessments.filter((item)=>item.modelId===modelId).at(-1)??null);
       setValidationReport(selected?runSyntheticModelValidation(selected,Date.now(),100):null);
       setValidationError("");
       setMlGateResult(null);
