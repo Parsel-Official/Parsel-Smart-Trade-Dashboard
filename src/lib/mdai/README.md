@@ -166,3 +166,13 @@ These observability counters describe software behavior and trace completeness o
 - Multi-model comparison validates every generated trace before writing the batch once, preventing partially persisted comparison runs when a trace fails validation.
 - A comparison report lists every registered model's synthetic prediction, confidence, advisory gate, final decision, and local evaluation duration on the same snapshot.
 - The trace store remains browser-local and bounded to 100 entries. All outputs remain SYNTHETIC / SIMULATION_ONLY and executionAllowed=false.
+
+## MDAI Model Governance History
+
+- `model-governance.ts` stores bounded, browser-local governance events for synthetic model benchmarks, calibration/drift validation, and walk-forward runs.
+- Each event is checked for its synthetic provenance, event identity, timestamp, model identifiers, finite metrics, metric ranges, and bounded notes before it can be persisted.
+- Event history is deduplicated by event ID, chronologically ordered, capped at 40 records, and recovers by filtering malformed entries from damaged storage.
+- Benchmark, validation, and walk-forward report adapters reject incomplete selections and invalid metric ranges rather than recording misleading summaries.
+- Market Intelligence displays the latest governance events and aggregate run counts, and restores them after a page reload.
+- Storage key: `avenor:mdai-model-governance:v1`.
+- Governance history is browser-local and synthetic-only. It is not a certification, model approval for live use, or evidence of real-market performance.

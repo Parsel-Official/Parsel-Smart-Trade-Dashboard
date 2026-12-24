@@ -15,3 +15,4 @@ export * from "./model-registry";
 export * from "./ml-decision-bridge";
 export * from "./ml-validation";
 export * from "./walk-forward-validation";
+export * from "./model-governance";

@@ -20,6 +20,12 @@ import {
   evaluateDecisionWithMLGate,
   runSyntheticModelValidation,
   runSyntheticWalkForwardValidation,
+  readModelGovernance,
+  appendModelGovernanceEvent,
+  createBenchmarkGovernanceEvent,
+  createValidationGovernanceEvent,
+  createWalkForwardGovernanceEvent,
+  summarizeModelGovernance,
   createDecisionTrace,
   appendDecisionTrace,
   appendDecisionTraces,
@@ -42,6 +48,7 @@ import type {
   MLDecisionGateResult,
   SyntheticModelValidationReport,
   SyntheticWalkForwardReport,
+  ModelGovernanceRecord,
   DecisionTrace,
 } from "../../../lib/mdai";
 
@@ -253,6 +260,8 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
   const [validationError,setValidationError]=useState("");
   const [walkForwardReport,setWalkForwardReport]=useState<SyntheticWalkForwardReport | null>(null);
   const [walkForwardError,setWalkForwardError]=useState("");
+  const [governance,setGovernance]=useState<ModelGovernanceRecord>(()=>typeof window!=="undefined"?readModelGovernance(window.localStorage):{schemaVersion:1,updatedAt:0,events:[]});
+  const governanceSummary=useMemo(()=>summarizeModelGovernance(governance),[governance]);
   const [registry,setRegistry]=useState(()=>typeof window!=="undefined"?readModelRegistry(window.localStorage):{schemaVersion:1 as const,updatedAt:0,activeModelId:null,models:[] as MLModel[]});
   const [activeModel,setActiveModel]=useState<MLModel | null>(()=>typeof window!=="undefined"?getActiveSyntheticModel(window.localStorage):null);
   const registryFileInput=useRef<HTMLInputElement>(null);
@@ -273,6 +282,7 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
     try {
       const report=runSyntheticMLBenchmark(Date.now(),100);
       setBenchmark(report);
+      setGovernance(appendModelGovernanceEvent(window.localStorage,createBenchmarkGovernanceEvent(report)));
       setTrainingError("");
       const nextRegistry=registerSyntheticModels(window.localStorage,report.evaluations.map(evaluation=>evaluation.model),report.selectedModelId);
       setRegistry(nextRegistry);
@@ -292,7 +302,9 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
   const runValidation=()=>{
     if(!activeModel)return notify("ابتدا یک مدل مصنوعی را فعال کنید.");
     try {
-      setValidationReport(runSyntheticModelValidation(activeModel,Date.now(),100));
+      const report=runSyntheticModelValidation(activeModel,Date.now(),100);
+      setValidationReport(report);
+      setGovernance(appendModelGovernanceEvent(window.localStorage,createValidationGovernanceEvent(report)));
       setValidationError("");
       notify("Calibration و آزمون Drift مصنوعی کامل شد.");
     } catch(error) {
@@ -301,7 +313,9 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
   };
   const runWalkForward=()=>{
     try {
-      setWalkForwardReport(runSyntheticWalkForwardValidation(Date.now(),150));
+      const report=runSyntheticWalkForwardValidation(Date.now(),150);
+      setWalkForwardReport(report);
+      setGovernance(appendModelGovernanceEvent(window.localStorage,createWalkForwardGovernanceEvent(report)));
       setWalkForwardError("");
       notify("Walk-Forward با چهار پنجره زمانی مصنوعی کامل شد.");
     } catch(error) {
@@ -610,6 +624,26 @@ export function MarketIntelligence({ onSendOpportunity }: { onSendOpportunity:(o
           <p className="mt-3 text-[8px] leading-5 text-slate-500">{walkForwardReport.limitations.join(" ")}</p>
         </>}
         {!walkForwardReport&&!walkForwardError&&<p className="mt-3 text-[9px] text-slate-500">برای مقایسه تعمیم زمانی دو الگوریتم، اجرای Walk-Forward را بزنید.</p>}
+      </section>
+      <section className="mt-4 rounded-xl border border-cyan-500/20 bg-[#091626] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><b className="text-[10px]">MDAI Model Governance · تاریخچه ارزیابی</b><p className="mt-1 text-[9px] text-slate-500">ثبت ماندگار Benchmark، Calibration/Drift و Walk-Forward؛ فقط داده مصنوعی</p></div>
+          <Tag tone="warn">SYNTHETIC ONLY</Tag>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <MetricBox label="کل رویدادها" value={String(governanceSummary.totalEvents)} note="تاریخچه ذخیره‌شده"/>
+          <MetricBox label="Benchmark" value={String(governanceSummary.benchmarks)} note="مقایسه نسخه‌ها"/>
+          <MetricBox label="Validation" value={String(governanceSummary.validations)} note="کالیبراسیون و Drift"/>
+          <MetricBox label="Walk-Forward" value={String(governanceSummary.walkForwardRuns)} note={governanceSummary.uniqueModels+" شناسه/الگوریتم یکتا"}/>
+        </div>
+        <div className="mt-3 space-y-2">
+          {governance.events.length ? governance.events.slice().reverse().slice(0,8).map(event=><div key={event.id} className="rounded-lg border border-slate-700/70 bg-slate-800/40 p-2">
+            <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-[9px]">{event.type==="BENCHMARK"?"Benchmark":event.type==="VALIDATION"?"Calibration & Drift":"Walk-Forward"}</b><span className="text-[8px] text-slate-500">{new Date(event.createdAt).toLocaleString()}</span></div>
+            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[8px] text-slate-400">{Object.entries(event.summary).map(([key,value])=><span key={key}>{key}: <b className="text-slate-200">{Number.isInteger(value)?value:value.toFixed(3)}</b></span>)}</div>
+            <p className="mt-1 text-[8px] text-slate-500">{event.modelIds.join(" · ")}</p>
+          </div>):<p className="text-[9px] text-slate-500">پس از اجرای Benchmark یا Validation، سوابق در این بخش ذخیره می‌شوند.</p>}
+        </div>
+        <p className="mt-2 text-[8px] text-slate-500">این سوابق در LocalStorage همین مرورگر نگهداری می‌شوند؛ پاک‌کردن داده مرورگر آن‌ها را حذف می‌کند. این نتایج معادل عملکرد بازار واقعی نیستند.</p>
       </section>
       <div className="mt-4 rounded-xl border border-slate-700 bg-[#091626] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><b className="text-[10px]">Model Registry · نسخه‌های ذخیره‌شده در این مرورگر</b><p className="mt-1 text-[8px] text-slate-500">مدیریت نسخه‌ها و پشتیبان JSON · فقط مدل‌های مصنوعی</p></div><div className="flex flex-wrap items-center gap-2"><Tag tone="info">{registry.models.length}/12 models</Tag><button onClick={exportRegistry} disabled={!registry.models.length} className="rounded border border-cyan-500/30 px-2 py-1.5 text-[9px] text-cyan-200 disabled:opacity-40">خروجی JSON</button><button onClick={()=>registryFileInput.current?.click()} className="rounded border border-slate-600 px-2 py-1.5 text-[9px] text-slate-200">ورود JSON</button><input ref={registryFileInput} type="file" accept="application/json,.json" className="hidden" onChange={event=>void importRegistry(event.target.files?.[0])}/></div></div>
